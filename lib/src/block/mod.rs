@@ -179,8 +179,12 @@ pub fn get_block_state_id(
 			}
 		}
 
-		let closeby_entities: Vec<&Entity> =
-			dimension.entities.iter().filter(|x| x.get_common_entity_data().position.distance_to((*position_to_check).into()) < 10.0).collect();
+		let closeby_entities: Vec<&Entity> = dimension
+			.entities
+			.iter()
+			.filter(|x| x.get_type_string() != "minecraft:item")
+			.filter(|x| x.get_common_entity_data().position.distance_to((*position_to_check).into()) < 10.0)
+			.collect();
 		for entity in closeby_entities {
 			let mut collision_shape = entity.get_common_entity_data().collision_shape.clone();
 			collision_shape.set_base_coordinates(entity.get_common_entity_data().position);
