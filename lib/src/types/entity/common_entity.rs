@@ -420,7 +420,27 @@ pub trait CommonEntityTrait {
 	) -> bool {
 		let block_positions_to_check = self.get_occupied_block_positions_at_entity_position(entity_position_to_check);
 		let mut entity_collision_shape = self.get_common_entity_data().collision_shape.clone();
-		entity_collision_shape.set_base_coordinates(entity_position_to_check);
+
+		//seems like the center off the hitbox is offset by half a block from the entity position
+		let x_offset = if entity_position_to_check.x.abs() < 1.0 {
+			0.0
+		} else if entity_position_to_check.x.is_sign_positive() {
+			0.5
+		} else {
+			-0.5
+		};
+		let z_offset = if entity_position_to_check.z.abs() < 1.0 {
+			0.0
+		} else if entity_position_to_check.z.is_sign_positive() {
+			0.5
+		} else {
+			-0.5
+		};
+		entity_collision_shape.set_base_coordinates(EntityPosition {
+			x: entity_position_to_check.x + x_offset,
+			z: entity_position_to_check.z + z_offset,
+			..entity_position_to_check
+		});
 
 		for block_position_to_check in block_positions_to_check {
 			let block_at_location = dimension.get_block(block_position_to_check).unwrap_or(0);
