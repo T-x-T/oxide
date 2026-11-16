@@ -264,7 +264,7 @@ impl CommonEntityTrait for Player {
 		}
 
 		//Handle player death
-		if self.health <= 0.0 {
+		if self.health <= 0.0 && !self.is_dead {
 			for entity in self.die(packet_sender, entity_id_manager, players) {
 				output.push(EntityTickOutcome::SummonEntity(Box::new(entity)));
 			}
