@@ -258,3 +258,21 @@ mod subtract_count_mut {
 		assert_eq!(slot, Slot { item_id: 1, count: 12 });
 	}
 }
+
+mod is_full {
+	use super::*;
+
+	#[test]
+	fn returns_true_when_full() {
+		let slot = Slot::new(43, 64);
+		let res = slot.is_full();
+		assert!(res);
+	}
+
+	#[test]
+	fn returns_false_when_not_full() {
+		let slot = Slot::new(43, 2);
+		let res = slot.is_full();
+		assert!(!res);
+	}
+}

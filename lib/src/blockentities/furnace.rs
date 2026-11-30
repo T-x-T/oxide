@@ -47,6 +47,10 @@ impl CommonBlockEntity for Furnace {
 				}
 			}
 
+			if can_cook && self.inventory[2].is_full() {
+				can_cook = false;
+			}
+
 			if can_cook {
 				if self.cooking_time_spent == 0 {
 					self.cooking_time_spent = 1;

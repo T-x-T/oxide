@@ -109,4 +109,8 @@ impl Slot {
 		self.count = new_count;
 		return Ok(());
 	}
+
+	pub fn is_full(&self) -> bool {
+		return self.count == self.get_max_stack_size();
+	}
 }
