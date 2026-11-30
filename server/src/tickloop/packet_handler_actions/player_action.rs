@@ -11,6 +11,51 @@ pub fn process(peer_addr: SocketAddr, status: u8, location: BlockPosition, seque
 
 	let dimension = world.dimensions.get_mut(player_clone.get_dimension()).unwrap();
 
+	if status == 5 {
+		if !player.get_held_item(true).is_empty() && player.get_held_item(true).get_item_name() == "minecraft:bow" {
+			let mut inventory = player.get_inventory().clone();
+			if inventory.iter().any(|x| !x.is_empty() && x.get_item_name() == "minecraft:arrow") {
+				inventory.iter_mut().find(|x| !x.is_empty() && x.get_item_name() == "minecraft:arrow").unwrap().subtract_count_mut(1).unwrap();
+				player.set_inventory_and_inform_client(inventory, players_clone, &game.packet_sender);
+
+				let player_yaw = player.get_position().yaw.to_radians();
+				let player_pitch = player.get_position().pitch.to_radians();
+				let direction = EntityPosition {
+					x: (-(player_pitch.cos()) * player_yaw.sin()) as f64,
+					y: -(player_pitch.sin()) as f64,
+					z: (player_pitch.cos() * player_yaw.cos()) as f64,
+					..Default::default()
+				};
+
+				let arrow = entity::new(
+					"minecraft:arrow",
+					CommonEntity {
+						position: EntityPosition { y: player.get_position().y + 1.2, ..player.get_position() } + (direction * 2.0),
+						velocity: direction * 3.0,
+						uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
+						entity_id: game.entity_id_manager.get_new(),
+						..Default::default()
+					},
+					NbtListTag::TagCompound(Vec::new()),
+				)
+				.unwrap();
+				let packet = arrow.to_spawn_entity_packet();
+
+				dimension.add_entity(arrow);
+				game.packet_sender.send_packet_to_everyone_in_dimension(
+					players_clone,
+					player.get_dimension(),
+					lib::packets::clientbound::play::SpawnEntity::PACKET_ID,
+					packet,
+				);
+			}
+		} else {
+			player.stop_eating();
+		}
+
+		return;
+	}
+
 	let old_block_id = dimension.get_block(location).unwrap_or_default();
 
 	if player_clone.get_gamemode() == Gamemode::Survival {
@@ -47,8 +92,6 @@ pub fn process(peer_addr: SocketAddr, status: u8, location: BlockPosition, seque
 		} else if status == 2 || (status == 0 && block_insta_mined) {
 			player.finish_mining();
 			player.apply_exhaustion_from_mining_block();
-		} else if status == 5 {
-			player.stop_eating();
 		} else if status == 4 {
 			let mut slot = player.get_selected_inventory_slot().clone();
 			slot.subtract_count_mut(1).unwrap();

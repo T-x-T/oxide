@@ -1,5 +1,7 @@
 use super::*;
 
+const HIT_DAMAGE: f32 = 6.0;
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct Arrow {
 	pub common: CommonEntity,
@@ -142,7 +144,7 @@ impl CommonEntityTrait for Arrow {
 					.map(|x| x.0)
 					.filter(|x| x.get_common_entity_data_cloned().collision_shape.collides_with(&self.get_common_entity_data().collision_shape))
 					.inspect(|_| hit_something = true)
-					.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.get_common_entity_data().entity_id, 5.0)));
+					.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.get_common_entity_data().entity_id, HIT_DAMAGE)));
 
 				dimension
 					.entities
@@ -153,7 +155,7 @@ impl CommonEntityTrait for Arrow {
 					.map(|x| x.0)
 					.filter(|x| x.get_common_entity_data().collision_shape.collides_with(&self.get_common_entity_data().collision_shape))
 					.inspect(|_| hit_something = true)
-					.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.get_common_entity_data().entity_id, 5.0)));
+					.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.get_common_entity_data().entity_id, HIT_DAMAGE)));
 
 				if hit_something {
 					output.push(EntityTickOutcome::RemoveSelf);
