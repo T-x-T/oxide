@@ -276,6 +276,9 @@ pub trait CommonEntityTrait {
 			collision_shape.set_base_coordinates(next_position);
 
 			let occupied_blocks = self.get_occupied_block_positions_between_entity_positions(old_position, next_position);
+			if self.get_type_string() == "minecraft:item" {
+				println!("{occupied_blocks:?}");
+			}
 			for occupied_block in occupied_blocks {
 				let block_state_id = dimension.get_block(occupied_block).unwrap_or(0);
 				if collision_shape.collides_with(&crate::block::get_collision_shape(block_state_id, occupied_block, block_state_data)) {
@@ -330,22 +333,24 @@ pub trait CommonEntityTrait {
 		} //end movement stuff
 
 		//fall damage
-		let self_is_in_block_resetting_falldamage = self.is_in_fall_damage_resetting_block(dimension);
-		if self_is_in_block_resetting_falldamage {
-			self.get_common_entity_data_mut().fall_distance = 0.0;
-		}
-		if !self_is_in_block_resetting_falldamage {
-			let distance_fallen_since_last_tick = self.get_common_entity_data().last_position.y - self.get_common_entity_data().position.y;
-			if distance_fallen_since_last_tick > 0.0 {
-				self.get_common_entity_data_mut().fall_distance += distance_fallen_since_last_tick;
-			} else {
-				let fall_damage_multiplier = 1.0; //will be important with enchantments and such
-				let safe_fall_height = 4.0;
-				let fall_damage = ((self.get_common_entity_data().fall_distance - safe_fall_height) * fall_damage_multiplier).ceil();
-				if fall_damage > 0.0 {
-					output.push(EntityTickOutcome::DamageSelf(fall_damage as f32));
-				}
+		if self.get_type_string() != "minecraft:item" {
+			let self_is_in_block_resetting_falldamage = self.is_in_fall_damage_resetting_block(dimension);
+			if self_is_in_block_resetting_falldamage {
 				self.get_common_entity_data_mut().fall_distance = 0.0;
+			}
+			if !self_is_in_block_resetting_falldamage {
+				let distance_fallen_since_last_tick = self.get_common_entity_data().last_position.y - self.get_common_entity_data().position.y;
+				if distance_fallen_since_last_tick > 0.0 {
+					self.get_common_entity_data_mut().fall_distance += distance_fallen_since_last_tick;
+				} else {
+					let fall_damage_multiplier = 1.0; //will be important with enchantments and such
+					let safe_fall_height = 4.0;
+					let fall_damage = ((self.get_common_entity_data().fall_distance - safe_fall_height) * fall_damage_multiplier).ceil();
+					if fall_damage > 0.0 {
+						output.push(EntityTickOutcome::DamageSelf(fall_damage as f32));
+					}
+					self.get_common_entity_data_mut().fall_distance = 0.0;
+				}
 			}
 		}
 
@@ -471,23 +476,20 @@ pub trait CommonEntityTrait {
 
 	fn get_occupied_block_positions_at_entity_position(&self, position_to_check: EntityPosition) -> Vec<BlockPosition> {
 		//seems like the center off the hitbox is offset by half a block from the entity position
-		//Im really not sure if the old math was more correct, but going the simple route fixes only spiders spawning in negavtive coords in collides_with_blocks_at
-		// let x_offset = if position_to_check.x.abs() < 1.0 {
-		// 	0.0
-		// } else if position_to_check.x.is_sign_positive() {
-		// 	0.5
-		// } else {
-		// 	-0.5
-		// };
-		// let z_offset = if position_to_check.z.abs() < 1.0 {
-		// 	0.0
-		// } else if position_to_check.z.is_sign_positive() {
-		// 	0.5
-		// } else {
-		// 	-0.5
-		// };
-		let x_offset = 0.5;
-		let z_offset = 0.5;
+		let x_offset = if position_to_check.x.abs() < 1.0 {
+			0.0
+		} else if position_to_check.x.is_sign_positive() {
+			0.5
+		} else {
+			-0.5
+		};
+		let z_offset = if position_to_check.z.abs() < 1.0 {
+			0.0
+		} else if position_to_check.z.is_sign_positive() {
+			0.5
+		} else {
+			-0.5
+		};
 
 		let (height, width) = self.get_hitbox();
 

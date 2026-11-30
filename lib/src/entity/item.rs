@@ -113,7 +113,7 @@ impl CommonEntityTrait for ItemEntity {
 
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
-		return (0.25, 0.25);
+		return (0.75, 0.75);
 	}
 
 	fn extra_tick(
