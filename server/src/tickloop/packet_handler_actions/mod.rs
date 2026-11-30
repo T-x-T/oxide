@@ -1,12 +1,12 @@
 use super::*;
 
-mod break_block;
 mod click_container;
 mod close_container;
 mod interact;
 mod move_player;
 mod new_player;
 mod pick_item_from_block;
+mod player_action;
 mod player_command;
 mod respawn;
 mod send_chat_message;
@@ -79,8 +79,8 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 					}
 				}
 			}
-			PacketHandlerAction::BreakBlock(peer_addr, status, location, _face, sequence_id) => {
-				break_block::process(peer_addr, status, location, sequence_id, game.clone(), players_clone);
+			PacketHandlerAction::PlayerAction(peer_addr, status, location, _face, sequence_id) => {
+				player_action::process(peer_addr, status, location, sequence_id, game.clone(), players_clone);
 			}
 			PacketHandlerAction::UseItemOn(peer_addr, parsed_packet) => {
 				use_item_on::process(peer_addr, parsed_packet, game.clone(), players_clone);

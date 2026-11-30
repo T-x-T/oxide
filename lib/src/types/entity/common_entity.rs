@@ -276,9 +276,6 @@ pub trait CommonEntityTrait {
 			collision_shape.set_base_coordinates(next_position);
 
 			let occupied_blocks = self.get_occupied_block_positions_between_entity_positions(old_position, next_position);
-			if self.get_type_string() == "minecraft:item" {
-				println!("{occupied_blocks:?}");
-			}
 			for occupied_block in occupied_blocks {
 				let block_state_id = dimension.get_block(occupied_block).unwrap_or(0);
 				if collision_shape.collides_with(&crate::block::get_collision_shape(block_state_id, occupied_block, block_state_data)) {

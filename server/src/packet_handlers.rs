@@ -736,7 +736,7 @@ pub mod play {
 
 	pub fn player_action(data: &mut [u8], stream: &mut TcpStream) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
 		let parsed_packet = lib::packets::serverbound::play::PlayerAction::try_from(data.to_vec())?;
-		return Ok(Some(PacketHandlerAction::BreakBlock(
+		return Ok(Some(PacketHandlerAction::PlayerAction(
 			stream.peer_addr()?,
 			parsed_packet.status as u8,
 			parsed_packet.location,

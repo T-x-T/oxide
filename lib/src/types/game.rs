@@ -48,7 +48,7 @@ pub enum PacketHandlerAction {
 	SetSelectedSlot(SocketAddr, u8),
 	PickItemFromBlock(SocketAddr, BlockPosition, bool), //bool = include_data
 	SwingArm(SocketAddr, u8),
-	BreakBlock(SocketAddr, u8, BlockPosition, u8, i32), //status, location, face, sequence
+	PlayerAction(SocketAddr, u8, BlockPosition, u8, i32), //status, location, face, sequence
 	UseItemOn(SocketAddr, crate::packets::serverbound::play::UseItemOn),
 	SendChatMessage(SocketAddr, String, i64, i64), //Message, timestamp, salt
 	SendCommand(SocketAddr, String),
