@@ -422,20 +422,8 @@ pub trait CommonEntityTrait {
 		let mut entity_collision_shape = self.get_common_entity_data().collision_shape.clone();
 
 		//seems like the center off the hitbox is offset by half a block from the entity position
-		let x_offset = if entity_position_to_check.x.abs() < 1.0 {
-			0.0
-		} else if entity_position_to_check.x.is_sign_positive() {
-			0.5
-		} else {
-			-0.5
-		};
-		let z_offset = if entity_position_to_check.z.abs() < 1.0 {
-			0.0
-		} else if entity_position_to_check.z.is_sign_positive() {
-			0.5
-		} else {
-			-0.5
-		};
+		let x_offset = 0.5;
+		let z_offset = 0.5;
 		entity_collision_shape.set_base_coordinates(EntityPosition {
 			x: entity_position_to_check.x + x_offset,
 			z: entity_position_to_check.z + z_offset,
@@ -483,20 +471,23 @@ pub trait CommonEntityTrait {
 
 	fn get_occupied_block_positions_at_entity_position(&self, position_to_check: EntityPosition) -> Vec<BlockPosition> {
 		//seems like the center off the hitbox is offset by half a block from the entity position
-		let x_offset = if position_to_check.x.abs() < 1.0 {
-			0.0
-		} else if position_to_check.x.is_sign_positive() {
-			0.5
-		} else {
-			-0.5
-		};
-		let z_offset = if position_to_check.z.abs() < 1.0 {
-			0.0
-		} else if position_to_check.z.is_sign_positive() {
-			0.5
-		} else {
-			-0.5
-		};
+		//Im really not sure if the old math was more correct, but going the simple route fixes only spiders spawning in negavtive coords in collides_with_blocks_at
+		// let x_offset = if position_to_check.x.abs() < 1.0 {
+		// 	0.0
+		// } else if position_to_check.x.is_sign_positive() {
+		// 	0.5
+		// } else {
+		// 	-0.5
+		// };
+		// let z_offset = if position_to_check.z.abs() < 1.0 {
+		// 	0.0
+		// } else if position_to_check.z.is_sign_positive() {
+		// 	0.5
+		// } else {
+		// 	-0.5
+		// };
+		let x_offset = 0.5;
+		let z_offset = 0.5;
 
 		let (height, width) = self.get_hitbox();
 
