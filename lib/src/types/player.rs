@@ -266,7 +266,7 @@ impl CommonEntityTrait for Player {
 		//Handle player death
 		if self.health <= 0.0 && !self.is_dead {
 			for entity in self.die(packet_sender, entity_id_manager, players) {
-				output.push(EntityTickOutcome::SummonEntity(Box::new(entity)));
+				output.push(EntityTickOutcome::AddEntity(Box::new(entity)));
 			}
 		} else if self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure {
 			let ticks_between_regen = 80;
@@ -1581,6 +1581,10 @@ impl Player {
 							velocity: EntityPosition::default(),
 							uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 							entity_id: entity_id_manager.get_new(),
+							collision_shape: CollisionShape::new_from_cuboid(
+								Cuboid { x1: -0.5, y1: 0.0, z1: -0.5, x2: 0.5, y2: 0.5, z2: 0.5 },
+								self.get_position(),
+							),
 							..Default::default()
 						},
 						age: 0,

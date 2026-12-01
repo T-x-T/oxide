@@ -39,6 +39,10 @@ pub const CREATURE_OVERWORLD_SPAWNABLE_MOBS: [&str; 5] =
 	["minecraft:cow", "minecraft:rabbit", "minecraft:sheep", "minecraft:chicken", "minecraft:pig"];
 pub const PATHFINDING_CACHE_TTL: u8 = 20;
 
+//Complete botch job for the advent calendar, need to calculate this per seed when I figure out how
+pub const STRONGHOLD_LOCATIONS: [BlockPosition; 3] =
+	[BlockPosition { x: -476, y: 0, z: 1988 }, BlockPosition { x: 1380, y: 0, z: -428 }, BlockPosition { x: -1612, y: 0, z: -1804 }];
+
 #[derive(Debug, Clone)]
 pub enum CustomError {
 	ParseVarIntTooBig,

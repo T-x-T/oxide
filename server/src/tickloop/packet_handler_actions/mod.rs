@@ -123,7 +123,7 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 			PacketHandlerAction::Respawn(peer_addr) => {
 				respawn::process(peer_addr, game.clone(), players_clone);
 			}
-			PacketHandlerAction::UseItem(peer_addr, parsed_packet) => use_item::process(peer_addr, parsed_packet, game.clone()),
+			PacketHandlerAction::UseItem(peer_addr, parsed_packet) => use_item::process(peer_addr, players_clone, parsed_packet, game.clone()),
 			PacketHandlerAction::PlayerCommand(peer_addr, parsed_packet) => {
 				player_command::process(peer_addr, game.clone(), players_clone, parsed_packet)
 			}

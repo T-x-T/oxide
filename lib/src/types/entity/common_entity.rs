@@ -247,7 +247,9 @@ pub trait CommonEntityTrait {
 		//movement stuffs (skip for players)
 		if self.get_type_string() != "minecraft:player" {
 			//gravity
-			self.get_common_entity_data_mut().velocity.y -= 0.08;
+			if self.get_type_string() != "minecraft:eye_of_ender" {
+				self.get_common_entity_data_mut().velocity.y -= 0.08;
+			}
 
 			//drag on velocity
 			//the order in which these are applied differs between different entities, see https://minecraft.wiki/w/Entity#Motion
@@ -330,7 +332,7 @@ pub trait CommonEntityTrait {
 		} //end movement stuff
 
 		//fall damage
-		if self.get_type_string() != "minecraft:item" {
+		if self.get_type_string() != "minecraft:item" && self.get_type_string() != "minecraft:eye_of_ender" {
 			let self_is_in_block_resetting_falldamage = self.is_in_fall_damage_resetting_block(dimension);
 			if self_is_in_block_resetting_falldamage {
 				self.get_common_entity_data_mut().fall_distance = 0.0;

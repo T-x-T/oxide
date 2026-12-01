@@ -52,6 +52,10 @@ impl CommonEntityTrait for Chicken {
 					velocity: EntityPosition { x: 0.0, y: 1.0, z: 0.0, yaw: 0.0, pitch: 0.0 },
 					uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 					entity_id: entity_id_manager.get_new(),
+					collision_shape: CollisionShape::new_from_cuboid(
+						Cuboid { x1: -0.5, y1: 0.0, z1: -0.5, x2: 0.5, y2: 0.5, z2: 0.5 },
+						self.common.position,
+					),
 					..Default::default()
 				},
 				age: 0,
@@ -62,7 +66,7 @@ impl CommonEntityTrait for Chicken {
 				thrower: 0,
 			};
 
-			output.push(EntityTickOutcome::SummonEntity(Box::new(Entity::Item(item_entity))));
+			output.push(EntityTickOutcome::AddEntity(Box::new(Entity::Item(item_entity))));
 		}
 
 

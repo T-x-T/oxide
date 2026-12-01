@@ -136,29 +136,6 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 					player.damage(damage, &game.packet_sender, players_clone);
 				};
 			}
-			EntityTickOutcome::SummonEntity(entity) => {
-				let spawn_packet = entity.to_spawn_entity_packet();
-
-				let metadata_packet = lib::packets::clientbound::play::SetEntityMetadata {
-					entity_id: entity.get_common_entity_data().entity_id,
-					metadata: entity.get_metadata(),
-				};
-
-				dimension.add_entity(*entity);
-
-				game.packet_sender.send_packet_to_everyone_in_dimension(
-					players_clone,
-					&dimension.name,
-					lib::packets::clientbound::play::SpawnEntity::PACKET_ID,
-					spawn_packet,
-				);
-				game.packet_sender.send_packet_to_everyone_in_dimension(
-					players_clone,
-					&dimension.name,
-					lib::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
-					metadata_packet,
-				);
-			}
 			EntityTickOutcome::DoneBreeding(a, b) => {
 				if !already_bred_pairs.contains(&(a, b)) && !already_bred_pairs.contains(&(b, a)) {
 					already_bred_pairs.push((a, b));
