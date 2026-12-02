@@ -58,7 +58,18 @@ fn target_is_entity(
 
 	let held_item = player.get_held_item(true);
 
-	let Some(entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == parsed_packet.entity_id) else {
+	let Some(entity) = entities.iter_mut().find(|x| {
+		x.get_common_entity_data().entity_id == parsed_packet.entity_id
+			|| (x.get_type_string() == "minecraft:ender_dragon" //enderdragons have 8 additional entity IDs for their individual hitboxes
+				&& (x.get_common_entity_data().entity_id == parsed_packet.entity_id - 1
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 2
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 3
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 4
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 5
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 6
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 7
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 8))
+	}) else {
 		dimension.entities = entities;
 		world.dimensions = dimensions;
 		return;

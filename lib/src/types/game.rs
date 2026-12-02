@@ -71,6 +71,10 @@ impl EntityIdManager {
 	pub fn get_new(&self) -> i32 {
 		return self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
 	}
+
+	pub fn advance_by(&self, count: i32) {
+		self.0.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+	}
 }
 
 #[derive(Debug, Default)]

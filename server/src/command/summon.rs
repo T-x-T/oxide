@@ -25,8 +25,9 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 
 	let position = players.iter().find(|x| x.peer_socket_address == socket_addr).unwrap().get_position();
 
+	let entity_type = command.replace("summon ", "");
 	let new_entity = entity::new(
-		command.replace("summon ", "").as_str(),
+		entity_type.as_str(),
 		CommonEntity {
 			position,
 			velocity: EntityPosition::default(),
@@ -36,6 +37,10 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 		},
 		NbtListTag::TagCompound(Vec::new()),
 	);
+
+	if entity_type == "minecraft:ender_dragon" {
+		game.entity_id_manager.advance_by(8);
+	}
 
 	let Some(new_entity) = new_entity else {
 		game.packet_sender.send_packet_to_player(
