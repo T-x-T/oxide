@@ -139,11 +139,14 @@ pub fn process(peer_addr: SocketAddr, status: u8, location: BlockPosition, seque
 	}
 
 	let res = dimension.overwrite_block(location, 0).unwrap();
+	#[allow(clippy::collapsible_if)]
 	if res.is_some() && matches!(res.unwrap(), BlockOverwriteOutcome::DestroyBlockentity) {
-		let block_entity =
-			dimension.get_chunk_from_position(location).unwrap().block_entities.iter().find(|x| x.get_position() == location).unwrap();
-		let block_entity = block_entity.clone(); //So we get rid of the immutable borrow, so we can borrow world mutably again
-		block_entity.remove_self(&mut players, dimension, &game.packet_sender, &game.entity_id_manager);
+		if let Some(chunk) = dimension.get_chunk_from_position(location) {
+			if let Some(block_entity) = chunk.block_entities.iter().find(|x| x.get_position() == location) {
+				let block_entity = block_entity.clone(); //So we get rid of the immutable borrow, so we can borrow world mutably again
+				block_entity.remove_self(&mut players, dimension, &game.packet_sender, &game.entity_id_manager);
+			}
+		}
 	}
 
 	players

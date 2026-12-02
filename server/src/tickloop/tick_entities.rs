@@ -4,6 +4,13 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 	let mut world = game.world.lock().unwrap();
 	for dimension in &mut world.dimensions {
 		let mut entities = std::mem::take(&mut dimension.1.entities);
+		let mut entity_ids: Vec<i32> = entities.iter().map(|x| x.get_common_entity_data().entity_id).collect();
+		entity_ids.sort();
+		let entity_id_count = entity_ids.len();
+		entity_ids.dedup();
+		if entity_id_count != entity_ids.len() {
+			println!("duplicate entity ids: {}", entity_id_count - entity_ids.len());
+		}
 		//Kinda dangerous, because we will silently overwrite dimension.entities at the end of the tick
 		dimension.1.entities = entities.clone();
 		let mut entity_tick_outcomes: Vec<(i32, EntityTickOutcome)> = Vec::new();
