@@ -295,6 +295,126 @@ impl TryFrom<Vec<u8>> for BlockUpdate {
 }
 
 //
+// MARK: 0x09 boss bar
+//
+
+#[derive(Debug, Clone)]
+pub enum BossBarAction {
+	Add { title: NbtTag, health: f32, color: i32, division: i32, flags: u8 },
+	Remove,
+	UpdateHealth { health: f32 },
+	UpdateTitle { title: NbtTag },
+	UpdateStyle { color: i32, division: i32 },
+	UpdateFlags { flags: u8 },
+}
+
+#[derive(Debug, Clone)]
+pub struct BossBar {
+	pub uuid: u128,
+	pub action: BossBarAction,
+}
+
+impl Packet for BossBar {
+	const PACKET_ID: u8 = 0x09;
+	fn get_target() -> PacketTarget {
+		PacketTarget::Client
+	}
+	fn get_state() -> ConnectionState {
+		ConnectionState::Play
+	}
+}
+
+impl TryFrom<BossBar> for Vec<u8> {
+	type Error = Box<dyn Error>;
+
+	fn try_from(value: BossBar) -> Result<Self, Box<dyn Error>> {
+		let mut output: Vec<u8> = Vec::new();
+
+		output.append(&mut crate::serialize::uuid(&value.uuid));
+		output.append(&mut value.action.try_into()?);
+
+		return Ok(output);
+	}
+}
+
+impl TryFrom<BossBarAction> for Vec<u8> {
+	type Error = Box<dyn Error>;
+
+	fn try_from(value: BossBarAction) -> Result<Self, Box<dyn Error>> {
+		let mut output: Vec<u8> = Vec::new();
+
+		match value {
+			BossBarAction::Add { title, health, color, division, flags } => {
+				output.append(&mut crate::serialize::varint(0));
+				output.append(&mut crate::serialize::nbt_network(title));
+				output.append(&mut crate::serialize::float(health));
+				output.append(&mut crate::serialize::varint(color));
+				output.append(&mut crate::serialize::varint(division));
+				output.push(flags);
+			}
+			BossBarAction::Remove => {
+				output.append(&mut crate::serialize::varint(1));
+			}
+			BossBarAction::UpdateHealth { health } => {
+				output.append(&mut crate::serialize::varint(2));
+				output.append(&mut crate::serialize::float(health));
+			}
+			BossBarAction::UpdateTitle { title } => {
+				output.append(&mut crate::serialize::varint(3));
+				output.append(&mut crate::serialize::nbt_network(title));
+			}
+			BossBarAction::UpdateStyle { color, division } => {
+				output.append(&mut crate::serialize::varint(4));
+				output.append(&mut crate::serialize::varint(color));
+				output.append(&mut crate::serialize::varint(division));
+			}
+			BossBarAction::UpdateFlags { flags } => {
+				output.append(&mut crate::serialize::varint(5));
+				output.push(flags)
+			}
+		}
+
+		return Ok(output);
+	}
+}
+
+impl TryFrom<Vec<u8>> for BossBar {
+	type Error = Box<dyn Error>;
+
+	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+		return Ok(Self { uuid: crate::deserialize::uuid(&mut value)?, action: value.try_into()? });
+	}
+}
+
+impl TryFrom<Vec<u8>> for BossBarAction {
+	type Error = Box<dyn Error>;
+
+	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+		let variant = crate::deserialize::varint(&mut value)?;
+		return match variant {
+			0 => Ok(BossBarAction::Add {
+				title: crate::deserialize::nbt_network(&mut value)?,
+				health: crate::deserialize::float(&mut value)?,
+				color: crate::deserialize::varint(&mut value)?,
+				division: crate::deserialize::varint(&mut value)?,
+				flags: value.remove(0),
+			}),
+			1 => Ok(BossBarAction::Remove),
+			2 => Ok(BossBarAction::UpdateHealth { health: crate::deserialize::float(&mut value)? }),
+			3 => Ok(BossBarAction::UpdateTitle { title: crate::deserialize::nbt_network(&mut value)? }),
+			4 => {
+				Ok(BossBarAction::UpdateStyle { color: crate::deserialize::varint(&mut value)?, division: crate::deserialize::varint(&mut value)? })
+			}
+			5 => Ok(BossBarAction::UpdateFlags { flags: value.remove(0) }),
+			_ => {
+				println!("tried to decode a variant {variant} of a bossbar event (it doesnt exist)");
+				Err(Box::new(crate::CustomError::InvalidInput(format!("tried to decode a variant {variant} of a bossbar event (it doesnt exist)"))))
+			}
+		};
+	}
+}
+
+//
 // MARK: 0x0c Chunk Batch Finished
 //
 

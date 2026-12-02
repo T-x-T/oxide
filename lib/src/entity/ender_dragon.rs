@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::packets::*;
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct EnderDragon {
 	pub common: CommonEntity,
@@ -68,5 +70,25 @@ impl CommonEntityTrait for EnderDragon {
 
 	fn get_mob_type(&self) -> MobType {
 		return MobType::Monster;
+	}
+
+	fn extra_tick(
+		&mut self,
+		_dimension: &Dimension,
+		players: &[Player],
+		packet_sender: &PacketSender,
+		_entity_id_manager: &EntityIdManager,
+		_block_state_data: &HashMap<String, basic_types::blocks::Block>,
+	) -> Vec<EntityTickOutcome> {
+		//TODO: dont send this every tick
+		packet_sender.send_packet_to_everyone(
+			players,
+			crate::packets::clientbound::play::BossBar::PACKET_ID,
+			crate::packets::clientbound::play::BossBar {
+				uuid: 0,
+				action: crate::packets::clientbound::play::BossBarAction::UpdateHealth { health: self.get_mob_data().health / 400.0 },
+			},
+		);
+		return Vec::new();
 	}
 }

@@ -108,6 +108,24 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 		lib::packets::clientbound::play::SetHeldItem { slot: new_player.get_selected_slot() },
 	);
 
+	game.packet_sender.send_packet_to_player(
+		&peer_addr,
+		lib::packets::clientbound::play::BossBar::PACKET_ID,
+		lib::packets::clientbound::play::BossBar {
+			uuid: 0,
+			action: lib::packets::clientbound::play::BossBarAction::Add {
+				title: NbtTag::Root(vec![
+					NbtTag::String("type".to_string(), "text".to_string()),
+					NbtTag::String("text".to_string(), "AAAAAAH The Ender DRAGON!!!".to_string()),
+				]),
+				health: 1.0,
+				color: 5,
+				division: 1,
+				flags: 0b0000_0111,
+			},
+		},
+	);
+
 	let new_player_uuid = new_player.get_common_entity_data().uuid;
 	let new_player_entity_id = new_player.get_common_entity_data().entity_id;
 	let new_player_display_name = new_player.display_name.clone();

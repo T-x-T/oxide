@@ -218,6 +218,13 @@ pub trait CommonEntityTrait {
 
 			if mob_data.health <= 0.0 {
 				mob_data.death_time = 1;
+				if self.get_type_string() == "minecraft:ender_dragon" {
+					packet_sender.send_packet_to_everyone(
+						players,
+						crate::packets::clientbound::play::BossBar::PACKET_ID,
+						crate::packets::clientbound::play::BossBar { uuid: 0, action: crate::packets::clientbound::play::BossBarAction::Remove },
+					);
+				}
 				return vec![EntityTickOutcome::SelfDied];
 			}
 		}
