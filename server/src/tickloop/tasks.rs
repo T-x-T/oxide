@@ -186,12 +186,68 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						}
 					}
 
+					//Spawn end portal
+					let bedrock_block_id = data::blocks::get_block_from_name("minecraft:bedrock", &game.block_state_data).states.first().unwrap().id;
+					let bedrock_block_positions = vec![
+						BlockPosition { x: 1, y: 64, z: 2 },
+						BlockPosition { x: 0, y: 64, z: 2 },
+						BlockPosition { x: -1, y: 64, z: 2 },
+						BlockPosition { x: 2, y: 64, z: 1 },
+						BlockPosition { x: 1, y: 64, z: 1 },
+						BlockPosition { x: 0, y: 64, z: 1 },
+						BlockPosition { x: -1, y: 64, z: 1 },
+						BlockPosition { x: -2, y: 64, z: 1 },
+						BlockPosition { x: 2, y: 64, z: 0 },
+						BlockPosition { x: 1, y: 64, z: 0 },
+						BlockPosition { x: 0, y: 64, z: 0 },
+						BlockPosition { x: -1, y: 64, z: 0 },
+						BlockPosition { x: -2, y: 64, z: 0 },
+						BlockPosition { x: 2, y: 64, z: -1 },
+						BlockPosition { x: 1, y: 64, z: -1 },
+						BlockPosition { x: 0, y: 64, z: -1 },
+						BlockPosition { x: -1, y: 64, z: -1 },
+						BlockPosition { x: -2, y: 64, z: -1 },
+						BlockPosition { x: 1, y: 64, z: -2 },
+						BlockPosition { x: 0, y: 64, z: -2 },
+						BlockPosition { x: -1, y: 64, z: -2 },
+						BlockPosition { x: 1, y: 65, z: 3 },
+						BlockPosition { x: 0, y: 65, z: 3 },
+						BlockPosition { x: -1, y: 65, z: 3 },
+						BlockPosition { x: 2, y: 65, z: 2 },
+						BlockPosition { x: -2, y: 65, z: 2 },
+						BlockPosition { x: 3, y: 65, z: 1 },
+						BlockPosition { x: -3, y: 65, z: 1 },
+						BlockPosition { x: 3, y: 65, z: 0 },
+						BlockPosition { x: -3, y: 65, z: 0 },
+						BlockPosition { x: 3, y: 65, z: -1 },
+						BlockPosition { x: -3, y: 65, z: -1 },
+						BlockPosition { x: 2, y: 65, z: -2 },
+						BlockPosition { x: -2, y: 65, z: -2 },
+						BlockPosition { x: 1, y: 65, z: -3 },
+						BlockPosition { x: 0, y: 65, z: -3 },
+						BlockPosition { x: -1, y: 65, z: -3 },
+						BlockPosition { x: 0, y: 65, z: 0 },
+						BlockPosition { x: 0, y: 66, z: 0 },
+						BlockPosition { x: 0, y: 67, z: 0 },
+						BlockPosition { x: 0, y: 68, z: 0 },
+					];
+
+					for position in bedrock_block_positions {
+						dimension.overwrite_block(position, bedrock_block_id).unwrap();
+						game.packet_sender.send_packet_to_everyone_in_dimension(
+							players_clone,
+							&new_dimension_name,
+							lib::packets::clientbound::play::BlockUpdate::PACKET_ID,
+							lib::packets::clientbound::play::BlockUpdate { location: position, block_id: bedrock_block_id as i32 },
+						);
+					}
+
 					//Spawn ender dragon, if needed
 					if !ender_dragon_killed && ender_dragon_uuid.is_none() {
 						let new_entity = entity::new(
 							"minecraft:ender_dragon",
 							CommonEntity {
-								position: EntityPosition { x: 0.0, y: 105.0, z: 0.0, ..Default::default() },
+								position: EntityPosition { x: 0.0, y: 69.0, z: 0.0, ..Default::default() },
 								velocity: EntityPosition::default(),
 								uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 								entity_id: game.entity_id_manager.get_new(),
@@ -245,6 +301,11 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						default_spawn_location,
 						&game.block_state_data,
 					);
+					game.packet_sender.send_packet_to_player(
+						&player.peer_socket_address,
+						lib::packets::clientbound::play::GameEvent::PACKET_ID,
+						lib::packets::clientbound::play::GameEvent { event: 4, value: 1.0 },
+					);
 				};
 			}
 			TaskItem::SendMessageToPlayer(uuid, message) => {
@@ -281,6 +342,56 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 			TaskItem::EnderDragonKilled => {
 				world.ender_dragon_killed = true;
 				world.ender_dragon_uuid = None;
+
+				let dimension = world.dimensions.get_mut("minecraft:the_end").unwrap();
+
+				let endportal_block_id =
+					data::blocks::get_block_from_name("minecraft:end_portal", &game.block_state_data).states.first().unwrap().id;
+				let endportal_block_positions = vec![
+					BlockPosition { x: 1, y: 65, z: 2 },
+					BlockPosition { x: 0, y: 65, z: 2 },
+					BlockPosition { x: -1, y: 65, z: 2 },
+					BlockPosition { x: 2, y: 65, z: 1 },
+					BlockPosition { x: 1, y: 65, z: 1 },
+					BlockPosition { x: 0, y: 65, z: 1 },
+					BlockPosition { x: -1, y: 65, z: 1 },
+					BlockPosition { x: -2, y: 65, z: 1 },
+					BlockPosition { x: 2, y: 65, z: 0 },
+					BlockPosition { x: 1, y: 65, z: 0 },
+					BlockPosition { x: -1, y: 65, z: 0 },
+					BlockPosition { x: -2, y: 65, z: 0 },
+					BlockPosition { x: 2, y: 65, z: -1 },
+					BlockPosition { x: 1, y: 65, z: -1 },
+					BlockPosition { x: 0, y: 65, z: -1 },
+					BlockPosition { x: -1, y: 65, z: -1 },
+					BlockPosition { x: -2, y: 65, z: -1 },
+					BlockPosition { x: 1, y: 65, z: -2 },
+					BlockPosition { x: 0, y: 65, z: -2 },
+					BlockPosition { x: -1, y: 65, z: -2 },
+				];
+
+				for position in endportal_block_positions {
+					dimension.overwrite_block(position, endportal_block_id).unwrap();
+					game.packet_sender.send_packet_to_everyone_in_dimension(
+						players_clone,
+						"minecraft:the_end",
+						lib::packets::clientbound::play::BlockUpdate::PACKET_ID,
+						lib::packets::clientbound::play::BlockUpdate { location: position, block_id: endportal_block_id as i32 },
+					);
+				}
+
+				let dragon_egg_block_id =
+					data::blocks::get_block_from_name("minecraft:dragon_egg", &game.block_state_data).states.first().unwrap().id;
+				dimension.overwrite_block(BlockPosition { x: 0, y: 69, z: 0 }, dragon_egg_block_id).unwrap();
+				game.packet_sender.send_packet_to_everyone_in_dimension(
+					players_clone,
+					"minecraft:the_end",
+					lib::packets::clientbound::play::BlockUpdate::PACKET_ID,
+					lib::packets::clientbound::play::BlockUpdate {
+						location: BlockPosition { x: 0, y: 69, z: 0 },
+						block_id: dragon_egg_block_id as i32,
+					},
+				);
 			}
 		}
 	}

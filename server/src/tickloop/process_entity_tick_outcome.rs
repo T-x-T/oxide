@@ -232,11 +232,11 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				dimension.entities = entities;
 			}
 			EntityTickOutcome::UseEndPortal(new_dimension_name) => {
-				let mut entities = std::mem::take(&mut dimension.entities);
-				if let Some(_entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
-					todo!();
-					//dont forget that entity needs to be put in the other dimension
-				}
+				//let mut entities = std::mem::take(&mut dimension.entities);
+				//if let Some(_entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
+				//todo!();
+				//dont forget that entity needs to be put in the other dimension
+				//}
 
 				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
 					game
@@ -244,7 +244,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 						.insert(Task { task: TaskItem::PlayerUseEndPortal(player.get_common_entity_data().uuid, new_dimension_name), run_in_ticks: 0 });
 				}
 
-				dimension.entities = entities;
+				//dimension.entities = entities;
 			}
 			EntityTickOutcome::LoadChunk(x, z) => {
 				if let Some(chunk) = dimension.chunks.get_mut(&(x, z)) {

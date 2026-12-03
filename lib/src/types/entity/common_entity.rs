@@ -256,7 +256,7 @@ pub trait CommonEntityTrait {
 		//movement stuffs (skip for players)
 		if self.get_type_string() != "minecraft:player" {
 			//gravity
-			if self.get_type_string() != "minecraft:eye_of_ender" {
+			if self.get_type_string() != "minecraft:eye_of_ender" && self.get_type_string() != "minecraft:ender_dragon" {
 				self.get_common_entity_data_mut().velocity.y -= 0.08;
 			}
 
