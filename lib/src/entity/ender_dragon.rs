@@ -74,12 +74,26 @@ impl CommonEntityTrait for EnderDragon {
 
 	fn extra_tick(
 		&mut self,
-		_dimension: &Dimension,
+		dimension: &Dimension,
 		players: &[Player],
 		packet_sender: &PacketSender,
 		_entity_id_manager: &EntityIdManager,
 		_block_state_data: &HashMap<String, basic_types::blocks::Block>,
 	) -> Vec<EntityTickOutcome> {
+		//Healing
+		if self.get_mob_data().health <= 399.9 {
+			let mut end_crystal_distances: Vec<(&Entity, f64)> = dimension
+				.entities
+				.iter()
+				.map(|x| (x, x.get_common_entity_data().position.distance_to(self.get_common_entity_data().position)))
+				.collect();
+			end_crystal_distances.sort_by(|a, b| a.1.total_cmp(&b.1));
+			if end_crystal_distances.first().is_some_and(|x| x.1 <= 32.0) {
+				self.get_mob_data_mut().health += 0.1;
+			}
+		}
+
+		//Update bossbar health
 		//TODO: dont send this every tick
 		packet_sender.send_packet_to_everyone(
 			players,
@@ -89,6 +103,7 @@ impl CommonEntityTrait for EnderDragon {
 				action: crate::packets::clientbound::play::BossBarAction::UpdateHealth { health: self.get_mob_data().health / 400.0 },
 			},
 		);
+
 		return Vec::new();
 	}
 }
