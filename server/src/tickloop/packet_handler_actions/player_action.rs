@@ -94,6 +94,9 @@ pub fn process(peer_addr: SocketAddr, status: u8, location: BlockPosition, seque
 			player.apply_exhaustion_from_mining_block();
 		} else if status == 4 {
 			let mut slot = player.get_selected_inventory_slot().clone();
+			if slot.is_empty() {
+				return;
+			}
 			slot.subtract_count_mut(1).unwrap();
 
 			dimension.summon_item(
@@ -138,7 +141,11 @@ pub fn process(peer_addr: SocketAddr, status: u8, location: BlockPosition, seque
 		}
 	}
 
-	let res = dimension.overwrite_block(location, 0).unwrap();
+	let Ok(res) = dimension.overwrite_block(location, 0) else {
+		println!("couldnt overwrite block at {location:?} in player_action packet handler with status {status}");
+		return;
+	};
+
 	#[allow(clippy::collapsible_if)]
 	if res.is_some() && matches!(res.unwrap(), BlockOverwriteOutcome::DestroyBlockentity) {
 		if let Some(chunk) = dimension.get_chunk_from_position(location) {
