@@ -431,7 +431,7 @@ impl super::WorldLoader for Loader {
 
 	fn get_world_age(&self) -> i64 {
 		let mut world_clocks_path = self.path.clone();
-		world_clocks_path.push(PathBuf::from_str("data/world_clocks.dat").unwrap());
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
 
 		let Ok(mut file) = File::open(&world_clocks_path) else {
 			return 0;
@@ -459,7 +459,7 @@ impl super::WorldLoader for Loader {
 
 	fn get_time(&self) -> i64 {
 		let mut world_clocks_path = self.path.clone();
-		world_clocks_path.push(PathBuf::from_str("data/world_clocks.dat").unwrap());
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
 
 		let Ok(mut file) = File::open(&world_clocks_path) else {
 			return 0;
@@ -485,15 +485,74 @@ impl super::WorldLoader for Loader {
 			.as_long();
 	}
 
-	fn write_level_dat(&self, default_spawn_location: BlockPosition, world_age: i64, time: i64) {
+	fn get_ender_dragon_state(&self) -> (bool, Option<u128>) {
+		let mut ender_dragon_fight_path = self.path.clone();
+		ender_dragon_fight_path.push(PathBuf::from_str("data/minecraft/ender_dragon_fight.dat").unwrap());
+
+		let Ok(mut file) = File::open(&ender_dragon_fight_path) else {
+			return (false, None);
+		};
+
+		let mut compressed_file_content: Vec<u8> = Vec::new();
+		file.read_to_end(&mut compressed_file_content).unwrap();
+
+		let mut file_content: Vec<u8> = Vec::new();
+		let mut decoder: GzDecoder<&[u8]> = GzDecoder::new(compressed_file_content.as_slice());
+		decoder.read_to_end(&mut file_content).unwrap();
+
+		let level_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
+
+		let default = NbtTag::default();
+		let dragon_killed = level_data.get_child("data").unwrap_or(&default).get_child("dragon_killed").unwrap_or(&default).as_byte() == 1;
+		let has_dragon_uuid = level_data.get_child("data").unwrap_or(&default).get_child("dragon_uuid").is_some();
+		let dragon_uuid = if has_dragon_uuid {
+			Some(
+				level_data
+					.get_child("data")
+					.unwrap_or(&default)
+					.get_child("dragon_uuid")
+					.unwrap_or(&default)
+					.as_int_array()
+					.into_iter()
+					.enumerate()
+					.map(|x| (x.1 as u128) << (32 * (3 - x.0)))
+					.reduce(|a, b| a | b)
+					.unwrap(),
+			)
+		} else {
+			None
+		};
+
+		return (dragon_killed, dragon_uuid);
+	}
+
+	fn write_level_dat(
+		&self,
+		default_spawn_location: BlockPosition,
+		world_age: i64,
+		time: i64,
+		dragon_killed: bool,
+		dragon_uuid: Option<u128>,
+	) {
+		let mut data_directory = self.path.clone();
+		data_directory.push(PathBuf::from_str("data/minecraft").unwrap());
+		if !data_directory.is_dir() {
+			std::fs::DirBuilder::new().recursive(true).create(data_directory).unwrap();
+		}
+
 		let mut level_dat_path = self.path.clone();
 		level_dat_path.push(PathBuf::from_str("level.dat").unwrap());
 
 		let mut world_clocks_path = self.path.clone();
-		world_clocks_path.push(PathBuf::from_str("data/world_clocks.dat").unwrap());
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
+
+		let mut ender_dragon_fight_path = self.path.clone();
+		ender_dragon_fight_path.push(PathBuf::from_str("data/minecraft/ender_dragon_fight.dat").unwrap());
 
 		let mut level_file = OpenOptions::new().read(true).write(true).truncate(true).create(true).open(level_dat_path).unwrap();
 		let mut world_clocks_file = OpenOptions::new().read(true).write(true).truncate(true).create(true).open(world_clocks_path).unwrap();
+		let mut ender_dragon_fight_file =
+			OpenOptions::new().read(true).write(true).truncate(true).create(true).open(ender_dragon_fight_path).unwrap();
 
 		let level_data = NbtTag::Root(vec![NbtTag::TagCompound(
 			"Data".to_string(),
@@ -520,6 +579,21 @@ impl super::WorldLoader for Loader {
 			NbtTag::Int("DataVersion".to_string(), 4772),
 		]);
 
+		let mut ender_dragon_fight_nbt = vec![NbtTag::Byte("dragon_killed".to_string(), if dragon_killed { 1 } else { 0 })];
+		if let Some(dragon_uuid) = dragon_uuid {
+			ender_dragon_fight_nbt.push(NbtTag::IntArray(
+				"dragon_uuid".to_string(),
+				vec![
+					(dragon_uuid >> 96) as i32,
+					(dragon_uuid << 32 >> 96) as i32,
+					(dragon_uuid << 64 >> 96) as i32,
+					(dragon_uuid << 96 >> 96) as i32,
+				],
+			));
+		}
+		let ender_dragon_fight_data =
+			NbtTag::Root(vec![NbtTag::TagCompound("data".to_string(), ender_dragon_fight_nbt), NbtTag::Int("DataVersion".to_string(), 4772)]);
+
 		let mut uncompressed_data = crate::serialize::nbt_disk(level_data);
 		let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
 		encoder.write_all(uncompressed_data.as_mut_slice()).unwrap();
@@ -533,6 +607,13 @@ impl super::WorldLoader for Loader {
 		let compressed_data = encoder.finish().unwrap();
 		world_clocks_file.write_all(&compressed_data).unwrap();
 		world_clocks_file.flush().unwrap();
+
+		let mut uncompressed_data = crate::serialize::nbt_disk(ender_dragon_fight_data);
+		let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+		encoder.write_all(uncompressed_data.as_mut_slice()).unwrap();
+		let compressed_data = encoder.finish().unwrap();
+		ender_dragon_fight_file.write_all(&compressed_data).unwrap();
+		ender_dragon_fight_file.flush().unwrap();
 	}
 }
 

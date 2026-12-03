@@ -20,6 +20,8 @@ pub struct World {
 	pub default_spawn_location: BlockPosition,
 	pub world_age: i64,
 	pub time: i64,
+	pub ender_dragon_killed: bool,
+	pub ender_dragon_uuid: Option<u128>,
 }
 
 pub struct Dimension {
@@ -68,6 +70,8 @@ impl World {
 		let default_spawn_location: BlockPosition;
 		let world_age: i64;
 		let time: i64;
+		let ender_dragon_killed: bool;
+		let ender_dragon_uuid: Option<u128>;
 		if loader.is_initialized() {
 			let now = std::time::Instant::now();
 			println!("loading existing world");
@@ -84,6 +88,7 @@ impl World {
 			);
 			dimensions
 				.insert("minecraft:the_end".to_string(), Dimension::new_from_loader(&loader, entity_id_manager, block_states, "minecraft:the_end"));
+			(ender_dragon_killed, ender_dragon_uuid) = loader.get_ender_dragon_state();
 			println!("finished loading existing world in {:.2?}", now.elapsed());
 		} else {
 			println!("create new world");
@@ -93,14 +98,16 @@ impl World {
 			default_spawn_location = BlockPosition { x: 0, y: -48, z: 0 };
 			world_age = 0;
 			time = 0;
+			ender_dragon_killed = false;
+			ender_dragon_uuid = None;
 			println!("creation of new world finished");
 		}
-		return Self { dimensions, loader: Box::new(loader), default_spawn_location, world_age, time };
+		return Self { dimensions, loader: Box::new(loader), default_spawn_location, world_age, time, ender_dragon_killed, ender_dragon_uuid };
 	}
 
 	pub fn save_to_disk(&mut self, block_states: &HashMap<String, Block>) {
 		self.dimensions.iter_mut().for_each(|x| x.1.save_to_disk(&*self.loader, block_states));
-		self.loader.write_level_dat(self.default_spawn_location, self.world_age, self.time);
+		self.loader.write_level_dat(self.default_spawn_location, self.world_age, self.time, self.ender_dragon_killed, self.ender_dragon_uuid);
 	}
 }
 
