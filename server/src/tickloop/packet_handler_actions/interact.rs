@@ -101,6 +101,43 @@ fn target_is_entity(
 				CardinalDirection::South => entity_data.velocity.z += horizontal_velocity,
 				CardinalDirection::West => entity_data.velocity.x -= horizontal_velocity,
 			};
+		} else if entity.get_type_string() == "minecraft:end_crystal" {
+			let uuid = entity.get_common_entity_data().uuid;
+			let entity_id = entity.get_common_entity_data().entity_id;
+			let position = entity.get_common_entity_data().position;
+			entities.retain(|x| x.get_common_entity_data().uuid != uuid);
+
+			game.packet_sender.send_packet_to_everyone_in_dimension(
+				players_clone,
+				&dimension.name,
+				lib::packets::clientbound::play::RemoveEntities::PACKET_ID,
+				lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![entity_id] },
+			);
+
+			let explosion_packet = lib::packets::clientbound::play::Explosion {
+				x: position.x,
+				y: position.y,
+				z: position.z,
+				radius: 2.0,
+				block_count: 64,
+				player_delta_velocity: None,
+				particle_id: 23,
+				particle_data: (),
+				sound: 616,
+			};
+
+			players
+				.iter_mut()
+				.filter(|x| x.get_gamemode() == Gamemode::Survival || x.get_gamemode() == Gamemode::Adventure)
+				.filter(|x| x.get_position().distance_to(position) < 2.5)
+				.for_each(|x| x.damage(20.0, &game.packet_sender, players_clone));
+
+			game.packet_sender.send_packet_to_everyone_in_dimension(
+				players_clone,
+				&dimension.name,
+				lib::packets::clientbound::play::Explosion::PACKET_ID,
+				explosion_packet,
+			);
 		}
 	} else if parsed_packet.interact_type == 0 {
 		//interact

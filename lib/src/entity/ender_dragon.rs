@@ -85,6 +85,7 @@ impl CommonEntityTrait for EnderDragon {
 			let mut end_crystal_distances: Vec<(&Entity, f64)> = dimension
 				.entities
 				.iter()
+				.filter(|x| x.get_type_string() == "minecraft:end_crystal")
 				.map(|x| (x, x.get_common_entity_data().position.distance_to(self.get_common_entity_data().position)))
 				.collect();
 			end_crystal_distances.sort_by(|a, b| a.1.total_cmp(&b.1));

@@ -350,7 +350,10 @@ impl super::WorldLoader for Loader {
 				"minecraft:pig" => output.push(Entity::Pig(crate::entity::Pig::from_nbt(entity, entity_id_manager))),
 				"minecraft:rabbit" => output.push(Entity::Rabbit(crate::entity::Rabbit::from_nbt(entity, entity_id_manager))),
 				"minecraft:sheep" => output.push(Entity::Sheep(crate::entity::Sheep::from_nbt(entity, entity_id_manager))),
-				"minecraft:ender_dragon" => output.push(Entity::EnderDragon(crate::entity::EnderDragon::from_nbt(entity, entity_id_manager))),
+				"minecraft:ender_dragon" => {
+					entity_id_manager.advance_by(8);
+					output.push(Entity::EnderDragon(crate::entity::EnderDragon::from_nbt(entity, entity_id_manager)))
+				}
 				"minecraft:end_crystal" => output.push(Entity::EndCrystal(crate::entity::EndCrystal::from_nbt(entity, entity_id_manager))),
 				"minecraft:zombie" => output.push(Entity::Zombie(crate::entity::Zombie::from_nbt(entity, entity_id_manager))),
 				"minecraft:skeleton" => output.push(Entity::Skeleton(crate::entity::Skeleton::from_nbt(entity, entity_id_manager))),
