@@ -131,6 +131,8 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 			TaskItem::PlayerUseEndPortal(uuid, new_dimension_name) => {
 				let player = players.iter_mut().find(|x| x.get_common_entity_data().uuid == uuid).unwrap();
 				let default_spawn_location = world.default_spawn_location;
+				let ender_dragon_killed = world.ender_dragon_killed;
+				let ender_dragon_uuid = world.ender_dragon_uuid;
 				let dimension = world.dimensions.get(&new_dimension_name).unwrap();
 
 				if new_dimension_name == "minecraft:the_end" {
@@ -153,6 +155,7 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 					}
 					dimension.entities.append(&mut entities_to_add);
 
+					//Spawn end platform
 					let obsidian_block_id =
 						data::blocks::get_block_from_name("minecraft:obsidian", &game.block_state_data).states.first().unwrap().id;
 
@@ -183,6 +186,54 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						}
 					}
 
+					//Spawn ender dragon, if needed
+					if !ender_dragon_killed && ender_dragon_uuid.is_none() {
+						let new_entity = entity::new(
+							"minecraft:ender_dragon",
+							CommonEntity {
+								position: EntityPosition { x: 0.0, y: 105.0, z: 0.0, ..Default::default() },
+								velocity: EntityPosition::default(),
+								uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
+								entity_id: game.entity_id_manager.get_new(),
+								..Default::default()
+							},
+							NbtListTag::TagCompound(Vec::new()),
+						)
+						.unwrap();
+
+						game.entity_id_manager.advance_by(8);
+						game.packet_sender.send_packet_to_everyone(
+							players_clone,
+							lib::packets::clientbound::play::BossBar::PACKET_ID,
+							lib::packets::clientbound::play::BossBar {
+								uuid: 0,
+								action: lib::packets::clientbound::play::BossBarAction::Add {
+									title: NbtTag::Root(vec![
+										NbtTag::String("type".to_string(), "text".to_string()),
+										NbtTag::String("text".to_string(), "AAAAAAH The Ender DRAGON!!!".to_string()),
+									]),
+									health: 1.0,
+									color: 5,
+									division: 1,
+									flags: 0b0000_0111,
+								},
+							},
+						);
+
+						let packet = new_entity.to_spawn_entity_packet();
+						let ender_dragon_uuid = new_entity.get_common_entity_data().uuid;
+						dimension.add_entity(new_entity);
+
+						game.packet_sender.send_packet_to_everyone_in_dimension(
+							players_clone,
+							"minecraft:the_end",
+							lib::packets::clientbound::play::SpawnEntity::PACKET_ID,
+							packet,
+						);
+
+						world.ender_dragon_uuid = Some(ender_dragon_uuid);
+					}
+					let dimension = world.dimensions.get_mut(&new_dimension_name).unwrap();
 					player.change_dimension(&new_dimension_name, players_clone, dimension, &game.packet_sender, new_position, &game.block_state_data);
 				} else {
 					let dimension = world.dimensions.get_mut(&new_dimension_name).unwrap();
@@ -226,6 +277,10 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 					lib::packets::clientbound::play::UpdateTime::PACKET_ID,
 					lib::packets::clientbound::play::UpdateTime { world_age: world.world_age, time_of_day: world.time, time_of_day_increasing: true },
 				);
+			}
+			TaskItem::EnderDragonKilled => {
+				world.ender_dragon_killed = true;
+				world.ender_dragon_uuid = None;
 			}
 		}
 	}

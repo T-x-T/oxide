@@ -143,4 +143,5 @@ pub enum TaskItem {
 	SendMessageToPlayer(u128, String),
 	SendDebugSubscriptionData(u128),
 	SendUpdateTimePacket,
+	EnderDragonKilled,
 }

@@ -313,6 +313,9 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				};
 				dimension.entities.retain(|x| x.get_common_entity_data().entity_id != entity_id);
 			}
+			EntityTickOutcome::EnderDragonKilled => {
+				game.task_queue.insert(Task { task: TaskItem::EnderDragonKilled, run_in_ticks: 0 });
+			}
 		}
 	}
 }

@@ -224,8 +224,10 @@ pub trait CommonEntityTrait {
 						crate::packets::clientbound::play::BossBar::PACKET_ID,
 						crate::packets::clientbound::play::BossBar { uuid: 0, action: crate::packets::clientbound::play::BossBarAction::Remove },
 					);
+					output.push(EntityTickOutcome::EnderDragonKilled);
 				}
-				return vec![EntityTickOutcome::SelfDied];
+				output.push(EntityTickOutcome::SelfDied);
+				return output;
 			}
 		}
 
