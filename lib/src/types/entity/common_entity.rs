@@ -37,6 +37,7 @@ pub enum AiBehavior {
 	MoveTowardsPlayer,
 	MoveTowardsPlayerWithMinDistance(f64),
 	Wander,
+	EnderDragon,
 }
 
 #[derive(Debug)]
@@ -341,7 +342,10 @@ pub trait CommonEntityTrait {
 		} //end movement stuff
 
 		//fall damage
-		if self.get_type_string() != "minecraft:item" && self.get_type_string() != "minecraft:eye_of_ender" {
+		if self.get_type_string() != "minecraft:item"
+			&& self.get_type_string() != "minecraft:eye_of_ender"
+			&& self.get_type_string() != "minecraft:ender_dragon"
+		{
 			let self_is_in_block_resetting_falldamage = self.is_in_fall_damage_resetting_block(dimension);
 			if self_is_in_block_resetting_falldamage {
 				self.get_common_entity_data_mut().fall_distance = 0.0;
@@ -581,6 +585,7 @@ pub trait CommonEntityTrait {
 					(AiExecutionResult::DoNothing, Vec::new())
 				}
 			}
+			AiBehavior::EnderDragon => (self.execute_ai_ender_dragon(), Vec::new()),
 		};
 	}
 
@@ -610,6 +615,35 @@ pub trait CommonEntityTrait {
 			return AiExecutionResult::ApplyVelocity(EntityPosition {
 				x: (velocity_towards_goal.x / (distance_towards_goal + 1.0)) * speed,
 				y: 0.0,
+				z: (velocity_towards_goal.z / (distance_towards_goal + 1.0)) * speed,
+				yaw: 0.0,
+				pitch: 0.0,
+			});
+		}
+	}
+
+	fn execute_ai_ender_dragon(&mut self) -> AiExecutionResult {
+		if self.get_mob_data().wander_to.is_none() || self.get_mob_data().wandered_for > 600 {
+			let mut rng = rand::rng();
+
+			self.get_mob_data_mut().wander_to =
+				Some(BlockPosition { x: rng.random_range(-60..=60), y: rng.random_range(70..=110), z: rng.random_range(-60..=60) });
+
+			self.get_mob_data_mut().wandered_for = 0;
+		}
+
+		self.get_mob_data_mut().wandered_for += 1;
+
+		let velocity_towards_goal = EntityPosition::from(self.get_mob_data().wander_to.unwrap()) - self.get_common_entity_data().position;
+		let distance_towards_goal = self.get_common_entity_data().position.distance_to(self.get_mob_data().wander_to.unwrap().into());
+		if distance_towards_goal < 4.0 {
+			self.get_mob_data_mut().wander_to = None;
+			return AiExecutionResult::DoNothing;
+		} else {
+			let speed = 0.5;
+			return AiExecutionResult::ApplyVelocity(EntityPosition {
+				x: (velocity_towards_goal.x / (distance_towards_goal + 1.0)) * speed,
+				y: (velocity_towards_goal.y / (distance_towards_goal + 1.0)) * speed,
 				z: (velocity_towards_goal.z / (distance_towards_goal + 1.0)) * speed,
 				yaw: 0.0,
 				pitch: 0.0,

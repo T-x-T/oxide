@@ -72,6 +72,10 @@ impl CommonEntityTrait for EnderDragon {
 		return MobType::Monster;
 	}
 
+	fn get_default_ai_behavior(&self) -> AiBehavior {
+		AiBehavior::EnderDragon
+	}
+
 	fn extra_tick(
 		&mut self,
 		dimension: &Dimension,
