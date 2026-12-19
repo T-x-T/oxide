@@ -2,7 +2,7 @@ The primary source lives on my own forgejo instance at [git.thetxt.io](https://g
 
 # Oxide
 
-The Oxide Minecraft Server aims to implement a fully functional Minecraft Server, compatible with the latest version, from scratch entirely in Rust.
+The Oxide Minecraft Server aims to implement a fully functional Minecraft Server, compatible with the latest version (currently supports 1.21.10), from scratch entirely in Rust.
 
 You can try it right now by joining play.oxide.thetxt.io
 
@@ -55,13 +55,14 @@ I recommend running through docker using the provided `docker-compose.yml` file.
 # Configuration
 
 Configuration is handled through environment variables.
-| Key | Default value | Format | Notes |
-| ------------------- | ------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| OXIDE_LISTEN_ON | 0.0.0.0:25565 | [ip]:[port] | |
-| OXIDE_WORLD_PATH | ./world | any path | ./ must be explicitly stated |
-| OXIDE_SAVE_SECONDS | 60 | Whole seconds | |
-| OXIDE_MOTD | Hello oxide! | String | Quick and dirty hack, Freaks out on windows if string is contained in quotes or includes spaces and i don't know why... |
-| OXIDE_DEFAULT_GAMEMODE | survival | `survival` OR `creative` OR `adventure` OR `spectator` | The gamemode players that connect for the first time get assigned |
+
+| Key                    | Default value | Format                                                 | Notes                                                                                                                   |
+| ---------------------- | ------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| OXIDE_LISTEN_ON        | 0.0.0.0:25565 | [ip]:[port]                                            |                                                                                                                         |
+| OXIDE_WORLD_PATH       | ./world       | any path                                               | ./ must be explicitly stated                                                                                            |
+| OXIDE_SAVE_SECONDS     | 60            | Whole seconds                                          |                                                                                                                         |
+| OXIDE_MOTD             | Hello oxide!  | String                                                 | Quick and dirty hack, Freaks out on windows if string is contained in quotes or includes spaces and i don't know why... |
+| OXIDE_DEFAULT_GAMEMODE | survival      | `survival` OR `creative` OR `adventure` OR `spectator` | The gamemode players that connect for the first time get assigned                                                       |
 
 # Repository contents
 
