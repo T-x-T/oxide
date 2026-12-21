@@ -1720,6 +1720,7 @@ impl Player {
 		self.is_dead = false;
 
 		self.send_container_content_data(packet_sender, 0, self.get_inventory().clone(), Slot::default());
+		self.send_armor_points(packet_sender);
 	}
 
 	pub fn get_health(&self) -> f32 {
