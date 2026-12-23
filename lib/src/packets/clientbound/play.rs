@@ -812,6 +812,61 @@ impl TryFrom<Vec<u8>> for DebugEvent {
 }
 
 //
+// MARK: 0x21 disguised chat message
+//
+
+#[derive(Debug, Clone)]
+pub struct DisguisedChatMessage {
+	pub message: NbtTag,
+	pub chat_type: i32,
+	pub sender_name: NbtTag,
+	pub target_name: Option<NbtTag>,
+}
+
+impl Packet for DisguisedChatMessage {
+	const PACKET_ID: u8 = 0x21;
+	fn get_target() -> PacketTarget {
+		PacketTarget::Client
+	}
+	fn get_state() -> ConnectionState {
+		ConnectionState::Play
+	}
+}
+
+impl TryFrom<DisguisedChatMessage> for Vec<u8> {
+	type Error = Box<dyn Error>;
+
+	fn try_from(value: DisguisedChatMessage) -> Result<Self, Box<dyn Error>> {
+		let mut output: Vec<u8> = Vec::new();
+
+		output.append(&mut crate::serialize::nbt_network(value.message));
+		output.append(&mut crate::serialize::varint(value.chat_type));
+		output.append(&mut crate::serialize::nbt_network(value.sender_name));
+		if let Some(target_name) = value.target_name {
+			output.push(1);
+			output.append(&mut crate::serialize::nbt_network(target_name));
+		} else {
+			output.push(0);
+		}
+
+		return Ok(output);
+	}
+}
+
+impl TryFrom<Vec<u8>> for DisguisedChatMessage {
+	type Error = Box<dyn Error>;
+
+	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+		let message = crate::deserialize::nbt_network(&mut value)?;
+		let chat_type = crate::deserialize::varint(&mut value)?;
+		let sender_name = crate::deserialize::nbt_network(&mut value)?;
+		let has_target_name = crate::deserialize::boolean(&mut value)?;
+		let target_name: Option<NbtTag> = if has_target_name { Some(crate::deserialize::nbt_network(&mut value)?) } else { None };
+		return Ok(Self { message, chat_type, sender_name, target_name });
+	}
+}
+
+//
 // MARK: 0x22 entity event
 //
 
