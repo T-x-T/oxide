@@ -1570,6 +1570,18 @@ impl Player {
 			},
 		);
 
+		packet_sender.send_packet_to_everyone(
+			players,
+			crate::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+			crate::packets::clientbound::play::SystemChatMessage {
+				content: NbtTag::Root(vec![
+					NbtTag::String("type".to_string(), "text".to_string()),
+					NbtTag::String("text".to_string(), format!("{} has died", self.display_name)),
+				]),
+				overlay: false,
+			},
+		);
+
 		let mut entities_to_summon: Vec<Entity> = Vec::new();
 
 		if self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure {

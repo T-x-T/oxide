@@ -87,6 +87,30 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 	new_player.send_container_content_data(&game.packet_sender, 0, new_player.get_inventory().clone(), Slot::default());
 	new_player.send_armor_points(&game.packet_sender);
 
+	game.packet_sender.send_packet_to_everyone(
+		&players,
+		lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+		lib::packets::clientbound::play::SystemChatMessage {
+			content: NbtTag::Root(vec![
+				NbtTag::String("type".to_string(), "text".to_string()),
+				NbtTag::String("text".to_string(), format!("{} joined the game", new_player.display_name)),
+			]),
+			overlay: false,
+		},
+	);
+
+	game.packet_sender.send_packet_to_player(
+		&peer_addr,
+		lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+		lib::packets::clientbound::play::SystemChatMessage {
+			content: NbtTag::Root(vec![
+				NbtTag::String("type".to_string(), "text".to_string()),
+				NbtTag::String("text".to_string(), format!("{} joined the game", new_player.display_name)),
+			]),
+			overlay: false,
+		},
+	);
+
 	let current_chunk_coords = BlockPosition::from(new_player.get_position()).convert_to_coordinates_of_chunk();
 
 	game.packet_sender.send_packet_to_player(

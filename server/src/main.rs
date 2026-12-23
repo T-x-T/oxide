@@ -187,6 +187,18 @@ fn disconnect_player(peer_addr: &SocketAddr, game: Arc<Game>) {
 			lib::packets::clientbound::play::RemoveEntities::PACKET_ID,
 			lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![player_to_remove.get_common_entity_data().entity_id] },
 		);
+
+		game.packet_sender.send_packet_to_everyone(
+			&players,
+			lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+			lib::packets::clientbound::play::SystemChatMessage {
+				content: NbtTag::Root(vec![
+					NbtTag::String("type".to_string(), "text".to_string()),
+					NbtTag::String("text".to_string(), format!("{} left the game", player_to_remove.display_name)),
+				]),
+				overlay: false,
+			},
+		);
 	}
 
 	game.connections.remove(peer_addr);
