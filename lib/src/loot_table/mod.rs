@@ -472,6 +472,66 @@ mod test {
 	use basic_types::blocks::Property::*;
 
 	#[test]
+	fn slab_bottom_drops_one_by_hand() {
+		let block_states = data::blocks::get_blocks();
+		let loot_tables = data::loot_tables::get_loot_tables();
+
+		let used_item = Slot::new_from_name("minecraft:air", 0).unwrap();
+		let block = block_states.get("minecraft:acacia_slab").unwrap().clone();
+		let block_state = block.states.iter().find(|x| x.properties.contains(&SlabType(SlabType::Bottom))).unwrap();
+
+		let res = super::get_block_drops(&loot_tables, block_state.id, &used_item, &block_states, None);
+
+		assert_eq!(res[0].get_item_name(), "minecraft:acacia_slab");
+		assert_eq!(res[0].get_count(), 1);
+	}
+
+	#[test]
+	fn slab_double_drops_two_by_hand() {
+		let block_states = data::blocks::get_blocks();
+		let loot_tables = data::loot_tables::get_loot_tables();
+
+		let used_item = Slot::new_from_name("minecraft:air", 0).unwrap();
+		let block = block_states.get("minecraft:acacia_slab").unwrap().clone();
+		let block_state = block.states.iter().find(|x| x.properties.contains(&SlabType(SlabType::Double))).unwrap();
+
+		let res = super::get_block_drops(&loot_tables, block_state.id, &used_item, &block_states, None);
+
+		assert_eq!(res[0].get_item_name(), "minecraft:acacia_slab");
+		assert_eq!(res[0].get_count(), 2);
+	}
+
+	#[test]
+	fn slab_bottom_drops_one_by_axe() {
+		let block_states = data::blocks::get_blocks();
+		let loot_tables = data::loot_tables::get_loot_tables();
+
+		let used_item = Slot::new_from_name("minecraft:diamond_axe", 1).unwrap();
+		let block = block_states.get("minecraft:acacia_slab").unwrap().clone();
+		let block_state = block.states.iter().find(|x| x.properties.contains(&SlabType(SlabType::Bottom))).unwrap();
+
+		let res = super::get_block_drops(&loot_tables, block_state.id, &used_item, &block_states, None);
+
+		assert_eq!(res[0].get_item_name(), "minecraft:acacia_slab");
+		assert_eq!(res[0].get_count(), 1);
+	}
+
+	#[test]
+	fn slab_double_drops_two_by_axe() {
+		let block_states = data::blocks::get_blocks();
+		let loot_tables = data::loot_tables::get_loot_tables();
+
+		let used_item = Slot::new_from_name("minecraft:diamond_axe", 1).unwrap();
+		let block = block_states.get("minecraft:acacia_slab").unwrap().clone();
+		let block_state = block.states.iter().find(|x| x.properties.contains(&SlabType(SlabType::Double))).unwrap();
+
+		let res = super::get_block_drops(&loot_tables, block_state.id, &used_item, &block_states, None);
+
+		assert_eq!(res[0].get_item_name(), "minecraft:acacia_slab");
+		assert_eq!(res[0].get_count(), 2);
+	}
+
+	#[test]
 	fn slab_bottom_drops_one() {
 		let block_states = data::blocks::get_blocks();
 		let loot_tables = data::loot_tables::get_loot_tables();
