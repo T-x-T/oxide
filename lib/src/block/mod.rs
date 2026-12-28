@@ -10,6 +10,7 @@ mod bed;
 mod beetroot;
 #[allow(clippy::module_inception)]
 mod block;
+mod button;
 mod carrot;
 mod chest;
 mod crop;
@@ -157,6 +158,7 @@ pub fn get_block_state_id(
 			cursor_position_z,
 			block_states,
 		)),
+		Type::Button => output.append(&mut button::get_block_state_id(cardinal_direction, face, position, used_item_name, block_states)),
 		_ => (),
 	}
 
@@ -313,6 +315,7 @@ fn update(
 		Type::NetherPortal => nether_portal::update(position, dimension, block_states, block_state_id),
 		Type::Bed => bed::update(position, dimension, block_states, block_state_id),
 		Type::Ladder => ladder::update(position, dimension, block_states, block_state_id),
+		Type::Button => button::update(position, dimension, block_states, block_state_id),
 		_ => BlockUpdateOutcome::DoNothing,
 	};
 
