@@ -11,7 +11,7 @@ pub fn get_block_state_id(
 
 	let block_ids_to_check: Vec<u16> = block_states
 		.iter()
-		.filter(|x| x.0.ends_with("glass_pane") || x.0 == "minecraft:iron_bars")
+		.filter(|x| x.0.ends_with("glass_pane") || x.0 == "minecraft:iron_bars" || !x.1.block_type.has_no_collision_box())
 		.flat_map(|x| x.1.states.iter().map(|x| x.id))
 		.collect();
 
