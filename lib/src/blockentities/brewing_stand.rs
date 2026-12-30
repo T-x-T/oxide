@@ -11,13 +11,7 @@ pub struct BrewingStand {
 
 impl CommonBlockEntity for BrewingStand {
 	fn new(position: BlockPosition) -> Self {
-		return Self {
-			position,
-			components: Vec::new(),
-			items: vec![Slot::default(); 5],
-			brew_time: 0,
-			fuel: 0,
-		};
+		return Self { position, components: Vec::new(), items: vec![Slot::default(); 5], brew_time: 0, fuel: 0 };
 	}
 
 	fn get_contained_items_mut(&mut self) -> &mut [Slot] {
@@ -42,33 +36,19 @@ impl TryFrom<NbtListTag> for BrewingStand {
 		let x = value.get_child("x").unwrap().as_int();
 		let y = value.get_child("y").unwrap().as_int() as i16;
 		let z = value.get_child("z").unwrap().as_int();
-		let position = BlockPosition {
-			x,
-			y,
-			z,
-		};
+		let position = BlockPosition { x, y, z };
 
 		let mut inventory = vec![Slot::default(); 5];
 		if let Some(items) = value.get_child("Items") {
 			for entry in items.as_list() {
-				inventory[entry.get_child("Slot").unwrap().as_byte() as usize] = Slot {
-					id: data::items::get_item_id_by_name(entry.get_child("id").unwrap().as_string()).unwrap(),
-					count: entry.get_child("count").unwrap().as_int(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				};
+				inventory[entry.get_child("Slot").unwrap().as_byte() as usize] =
+					Slot::new_from_name(entry.get_child("id").unwrap().as_string(), entry.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 		}
 
 		let brew_time = value.get_child("BrewTime").unwrap_or(&NbtTag::Short(String::new(), 0)).as_short();
 		let fuel = value.get_child("Fuel").unwrap_or(&NbtTag::Byte(String::new(), 0)).as_byte();
 
-		return Ok(BrewingStand {
-			position,
-			components: Vec::new(),
-			items: inventory,
-			brew_time,
-			fuel,
-		});
+		return Ok(BrewingStand { position, components: Vec::new(), items: inventory, brew_time, fuel });
 	}
 }

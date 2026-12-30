@@ -114,7 +114,7 @@ impl CommonMob {
 			output.drop_chances = value.clone();
 		}
 		if let Some(value) = data.get_child("equipment") {
-			let mut equipment: HashMap<String, Slot> = HashMap::new();
+			let mut equipment: HashMap<String, ProtocolSlot> = HashMap::new();
 			if let Some(x) = value.get_child("head") {
 				equipment.insert("head".to_string(), x.clone().into());
 			}
@@ -230,7 +230,7 @@ impl CommonMob {
 		if !self.equipment.is_empty() {
 			let mut entries: Vec<NbtTag> = Vec::new();
 			for x in &self.equipment {
-				entries.push(NbtTag::TagCompound(x.0.clone(), x.1.clone().into()));
+				entries.push(NbtTag::TagCompound(x.0.clone(), ProtocolSlot::from(x.1.clone()).into()));
 			}
 		}
 		if let Some(value) = self.leashed_block {

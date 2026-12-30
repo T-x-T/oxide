@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
-
 mod command;
 mod packet_handlers;
 mod terminal_input;
@@ -36,9 +35,8 @@ fn initialize_server() {
 	let loot_tables = data::loot_tables::get_loot_tables();
 	let recipes = data::recipes::get_recipes();
 
-	let world_loader = lib::world::loader::vanilla::Loader {
-		path: Path::new(&std::env::var("OXIDE_WORLD_PATH").unwrap_or("./world".to_string())).to_owned(),
-	};
+	let world_loader =
+		lib::world::loader::vanilla::Loader { path: Path::new(&std::env::var("OXIDE_WORLD_PATH").unwrap_or("./world".to_string())).to_owned() };
 
 	let default_gamemode = match std::env::var("OXIDE_DEFAULT_GAMEMODE").unwrap_or("survival".to_string()).as_str() {
 		"survival" => Gamemode::Survival,
@@ -60,9 +58,7 @@ fn initialize_server() {
 		block_state_data: block_states,
 		connections: DashMap::new(),
 		packet_handler_actions: Mutex::new(Vec::new()),
-		packet_sender: PacketSender {
-			packet_send_queues: DashMap::new(),
-		},
+		packet_sender: PacketSender { packet_send_queues: DashMap::new() },
 		default_gamemode,
 		loot_tables,
 		recipe_manager: RecipeManager::new(recipes),
@@ -84,7 +80,11 @@ fn initialize_server() {
 		std::thread::spawn(move || {
 			let game = game_clone.clone();
 			for (chunk_x, chunk_z) in receiver.iter() {
+				//TODO: we should be able to load data from disk without locking the world, but thats just my two cents
 				let mut world = game.world.lock().unwrap();
+				if world.dimensions.get(&dimension_name_clone).unwrap().chunks.contains_key(&(chunk_x, chunk_z)) {
+					continue;
+				}
 				let chunk = world.loader.load_chunk(chunk_x, chunk_z, &game.block_state_data, &dimension_name_clone);
 				let mut entities = world.loader.load_entities_in_chunk(chunk_x, chunk_z, &game.entity_id_manager, &dimension_name_clone);
 				let dimension = world.dimensions.get_mut(&dimension_name_clone).unwrap();
@@ -140,7 +140,6 @@ fn initialize_server() {
 			}
 		});
 
-
 		//TX
 		let game_clone = game.clone();
 		std::thread::spawn(move || {
@@ -184,15 +183,23 @@ fn disconnect_player(peer_addr: &SocketAddr, game: Arc<Game>) {
 		game.packet_sender.send_packet_to_everyone(
 			&players,
 			lib::packets::clientbound::play::PlayerInfoRemove::PACKET_ID,
-			lib::packets::clientbound::play::PlayerInfoRemove {
-				uuids: vec![player_to_remove.uuid],
-			},
+			lib::packets::clientbound::play::PlayerInfoRemove { uuids: vec![player_to_remove.get_common_entity_data().uuid] },
 		);
 		game.packet_sender.send_packet_to_everyone(
 			&players,
 			lib::packets::clientbound::play::RemoveEntities::PACKET_ID,
-			lib::packets::clientbound::play::RemoveEntities {
-				entity_ids: vec![player_to_remove.entity_id],
+			lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![player_to_remove.get_common_entity_data().entity_id] },
+		);
+
+		game.packet_sender.send_packet_to_everyone(
+			&players,
+			lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+			lib::packets::clientbound::play::SystemChatMessage {
+				content: NbtTag::Root(vec![
+					NbtTag::String("type".to_string(), "text".to_string()),
+					NbtTag::String("text".to_string(), format!("{} left the game", player_to_remove.display_name)),
+				]),
+				overlay: false,
 			},
 		);
 	}

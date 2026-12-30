@@ -11,13 +11,7 @@ pub struct Campfire {
 
 impl CommonBlockEntity for Campfire {
 	fn new(position: BlockPosition) -> Self {
-		return Self {
-			position,
-			components: Vec::new(),
-			items: Vec::new(),
-			cooking_times: Vec::new(),
-			cooking_total_times: Vec::new(),
-		};
+		return Self { position, components: Vec::new(), items: Vec::new(), cooking_times: Vec::new(), cooking_total_times: Vec::new() };
 	}
 
 	fn get_contained_items_mut(&mut self) -> &mut [Slot] {
@@ -46,34 +40,21 @@ impl TryFrom<NbtListTag> for Campfire {
 		let x = value.get_child("x").unwrap().as_int();
 		let y = value.get_child("y").unwrap().as_int() as i16;
 		let z = value.get_child("z").unwrap().as_int();
-		let position = BlockPosition {
-			x,
-			y,
-			z,
-		};
+		let position = BlockPosition { x, y, z };
 
 		let items: Vec<Slot> = value
 			.get_child("Items")
 			.unwrap_or(&NbtTag::List(String::new(), Vec::new()))
 			.as_list()
 			.iter()
-			.map(|entry| Slot {
-				id: data::items::get_item_id_by_name(entry.get_child("id").unwrap().as_string()).unwrap(),
-				count: entry.get_child("count").unwrap().as_int(),
-				components_to_add: Vec::new(),
-				components_to_remove: Vec::new(),
+			.map(|entry| {
+				Slot::new_from_name(entry.get_child("id").unwrap().as_string(), entry.get_child("count").unwrap().as_int() as u8).unwrap()
 			})
 			.collect();
 
 		let cooking_times = value.get_child("CookingTimes").unwrap_or(&NbtTag::IntArray(String::new(), Vec::new())).as_int_array();
 		let cooking_total_times = value.get_child("CookingTotalTimes").unwrap_or(&NbtTag::IntArray(String::new(), Vec::new())).as_int_array();
 
-		return Ok(Campfire {
-			position,
-			components: Vec::new(),
-			items,
-			cooking_times,
-			cooking_total_times,
-		});
+		return Ok(Campfire { position, components: Vec::new(), items, cooking_times, cooking_total_times });
 	}
 }

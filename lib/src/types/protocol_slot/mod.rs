@@ -2,16 +2,86 @@ use std::error::Error;
 
 use super::*;
 
+#[cfg(test)]
+mod test;
+
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Slot {
+pub struct ProtocolSlot {
 	pub count: i32,
 	pub id: i32,
 	pub components_to_add: Vec<SlotComponent>,
 	pub components_to_remove: Vec<i32>,
 }
 
+impl From<ProtocolSlot> for Slot {
+	fn from(value: ProtocolSlot) -> Slot {
+		return Slot::new(value.id as u16, value.count as u8);
+	}
+}
+
+impl From<Slot> for ProtocolSlot {
+	fn from(value: Slot) -> ProtocolSlot {
+		return ProtocolSlot {
+			count: value.get_count() as i32,
+			id: value.get_item_id() as i32,
+			components_to_add: Vec::new(),
+			components_to_remove: Vec::new(),
+		};
+	}
+}
+
+impl From<Option<ProtocolSlot>> for Slot {
+	fn from(value: Option<ProtocolSlot>) -> Slot {
+		return value.unwrap_or_default().into();
+	}
+}
+
+impl From<Slot> for Option<ProtocolSlot> {
+	fn from(value: Slot) -> Option<ProtocolSlot> {
+		if value.get_count() == 0 {
+			return None;
+		}
+		return Some(value.into());
+	}
+}
+
 impl From<Vec<Slot>> for NbtTag {
 	fn from(value: Vec<Slot>) -> Self {
+		return NbtTag::List(
+			"Items".to_string(),
+			value
+				.iter()
+				.enumerate()
+				.filter(|(_, item)| !item.is_empty())
+				.map(|(i, item)| {
+					NbtListTag::TagCompound(vec![
+						NbtTag::Byte("Slot".to_string(), i as u8),
+						NbtTag::String("id".to_string(), item.get_item_name().to_string()),
+						NbtTag::Int("count".to_string(), item.get_count() as i32),
+						NbtTag::TagCompound("components".to_string(), Vec::new()), //missing SlotComponent to nbt conversion
+					])
+				})
+				.collect(),
+		);
+	}
+}
+
+impl From<Slot> for NbtTag {
+	fn from(value: Slot) -> Self {
+		return NbtTag::TagCompound(
+			"Item".to_string(),
+			vec![
+				NbtTag::Byte("Slot".to_string(), 1),
+				NbtTag::String("id".to_string(), value.get_item_name().to_string()),
+				NbtTag::Int("count".to_string(), value.get_count() as i32),
+				NbtTag::TagCompound("components".to_string(), Vec::new()), //missing SlotComponent to nbt conversion]
+			],
+		);
+	}
+}
+
+impl From<Vec<ProtocolSlot>> for NbtTag {
+	fn from(value: Vec<ProtocolSlot>) -> Self {
 		return NbtTag::List(
 			"Items".to_string(),
 			value
@@ -31,8 +101,8 @@ impl From<Vec<Slot>> for NbtTag {
 	}
 }
 
-impl From<Slot> for NbtTag {
-	fn from(value: Slot) -> Self {
+impl From<ProtocolSlot> for NbtTag {
+	fn from(value: ProtocolSlot) -> Self {
 		return NbtTag::TagCompound(
 			"Item".to_string(),
 			vec![
@@ -45,8 +115,8 @@ impl From<Slot> for NbtTag {
 	}
 }
 
-impl From<Slot> for Vec<NbtTag> {
-	fn from(value: Slot) -> Self {
+impl From<ProtocolSlot> for Vec<NbtTag> {
+	fn from(value: ProtocolSlot) -> Self {
 		return vec![
 			NbtTag::String("id".to_string(), data::items::get_item_name_by_id(value.id).unwrap().to_string()),
 			NbtTag::Int("count".to_string(), value.count),
@@ -55,7 +125,7 @@ impl From<Slot> for Vec<NbtTag> {
 	}
 }
 
-impl From<NbtTag> for Slot {
+impl From<NbtTag> for ProtocolSlot {
 	fn from(value: NbtTag) -> Self {
 		return Self {
 			id: data::items::get_item_id_by_name(
@@ -156,7 +226,7 @@ pub enum SlotComponent {
 	IntangibleProjectile(NbtTag),
 	Food(i32, f32, bool),
 	Consumable(f32, i32, String, bool, Vec<ConsumeEffect>),
-	UseRemainder(Option<Slot>),
+	UseRemainder(Option<ProtocolSlot>),
 	UseCooldown(f32, Option<String>),
 	DamageResistant(String),
 	Tool(Vec<(IdSet, Option<f32>, Option<bool>)>, f32, i32, bool), //blocks, speed, correct_drop_for_blocks, default_mining_speed, can_destroy_blocks_in_creative
@@ -174,8 +244,8 @@ pub enum SlotComponent {
 	MapId(i32),
 	MapDecorations(NbtTag),
 	MapPostProcessing(u8),
-	ChargedProjectiles(Vec<Option<Slot>>),
-	BundleContents(Vec<Option<Slot>>),
+	ChargedProjectiles(Vec<Option<ProtocolSlot>>),
+	BundleContents(Vec<Option<ProtocolSlot>>),
 	PotionContents(Option<i32>, Option<i32>, Vec<PotionEffect>, String),
 	PotionDurationScale(f32),
 	SuspiciousStewEffects(Vec<(i32, i32)>),
@@ -1283,7 +1353,7 @@ impl From<SlotComponent> for Vec<u8> {
 }
 
 
-pub fn deserialize_slot(data: &mut Vec<u8>) -> Result<Option<Slot>, Box<dyn Error>> {
+pub fn deserialize_slot(data: &mut Vec<u8>) -> Result<Option<ProtocolSlot>, Box<dyn Error>> {
 	let item_count = crate::deserialize::varint(data)?;
 
 	if item_count == 0 {
@@ -1303,15 +1373,10 @@ pub fn deserialize_slot(data: &mut Vec<u8>) -> Result<Option<Slot>, Box<dyn Erro
 		components_to_remove.push(crate::deserialize::varint(data)?);
 	}
 
-	return Ok(Some(Slot {
-		count: item_count,
-		id: item_id,
-		components_to_add,
-		components_to_remove,
-	}));
+	return Ok(Some(ProtocolSlot { count: item_count, id: item_id, components_to_add, components_to_remove }));
 }
 
-pub fn serialize_slot(input: Option<&Slot>) -> Vec<u8> {
+pub fn serialize_slot(input: Option<&ProtocolSlot>) -> Vec<u8> {
 	let mut output: Vec<u8> = Vec::new();
 
 	let Some(input) = input else {
@@ -1340,7 +1405,7 @@ pub fn serialize_slot(input: Option<&Slot>) -> Vec<u8> {
 }
 
 
-pub fn deserialize_hashed_slot(data: &mut Vec<u8>) -> Result<Option<Slot>, Box<dyn Error>> {
+pub fn deserialize_hashed_slot(data: &mut Vec<u8>) -> Result<Option<ProtocolSlot>, Box<dyn Error>> {
 	let has_item = crate::deserialize::boolean(data)?;
 
 	if !has_item {
@@ -1363,15 +1428,10 @@ pub fn deserialize_hashed_slot(data: &mut Vec<u8>) -> Result<Option<Slot>, Box<d
 	}
 
 	//might have to do something about the components_to_add but probably not(?)
-	return Ok(Some(Slot {
-		count: item_count,
-		id: item_id,
-		components_to_add: Vec::new(),
-		components_to_remove,
-	}));
+	return Ok(Some(ProtocolSlot { count: item_count, id: item_id, components_to_add: Vec::new(), components_to_remove }));
 }
 
-pub fn serialize_hashed_slot(input: Option<&Slot>) -> Vec<u8> {
+pub fn serialize_hashed_slot(input: Option<&ProtocolSlot>) -> Vec<u8> {
 	let mut output: Vec<u8> = Vec::new();
 
 	let Some(input) = input else {

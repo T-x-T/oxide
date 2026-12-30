@@ -45,7 +45,7 @@ impl super::WorldLoader for Loader {
 		region_file.seek(SeekFrom::Start(chunk_pos_in_header as u64 + 3)).unwrap();
 		let mut chunk_length_padded_bytes = vec![0];
 		region_file.read_exact(&mut chunk_length_padded_bytes).unwrap();
-		let chunk_length_padded = chunk_location_bytes[0] as i32 * 4096;
+		let chunk_length_padded = chunk_length_padded_bytes[0] as i32 * 4096;
 
 		if chunk_offset == 0 && chunk_length_padded == 0 {
 			return Chunk::new(x, z, chunk_sections);
@@ -231,12 +231,7 @@ impl super::WorldLoader for Loader {
 				}
 			}
 
-			sections.push(ChunkSection {
-				blocks,
-				biomes,
-				sky_lights,
-				block_lights,
-			});
+			sections.push(ChunkSection { blocks, biomes, sky_lights, block_lights });
 		}
 
 		let mut block_entities: Vec<BlockEntity> = Vec::new();
@@ -289,13 +284,15 @@ impl super::WorldLoader for Loader {
 		let chunk_pos_in_header = 4 * ((x & 31) + (z & 31) * 32);
 		region_file.seek(SeekFrom::Start(chunk_pos_in_header as u64)).unwrap();
 		let mut chunk_location_bytes = vec![0; 3];
-		region_file.read_exact(&mut chunk_location_bytes).unwrap();
+		let Ok(_) = region_file.read_exact(&mut chunk_location_bytes) else {
+			return output;
+		};
 		let chunk_offset = i32::from_be_bytes([0, chunk_location_bytes[0], chunk_location_bytes[1], chunk_location_bytes[2]]) * 4096;
 
 		region_file.seek(SeekFrom::Start(chunk_pos_in_header as u64 + 3)).unwrap();
 		let mut chunk_length_padded_bytes = vec![0];
 		region_file.read_exact(&mut chunk_length_padded_bytes).unwrap();
-		let chunk_length_padded = chunk_location_bytes[0] as i32 * 4096;
+		let chunk_length_padded = chunk_length_padded_bytes[0] as i32 * 4096;
 
 		if chunk_offset == 0 && chunk_length_padded == 0 {
 			return output;
@@ -353,7 +350,10 @@ impl super::WorldLoader for Loader {
 				"minecraft:pig" => output.push(Entity::Pig(crate::entity::Pig::from_nbt(entity, entity_id_manager))),
 				"minecraft:rabbit" => output.push(Entity::Rabbit(crate::entity::Rabbit::from_nbt(entity, entity_id_manager))),
 				"minecraft:sheep" => output.push(Entity::Sheep(crate::entity::Sheep::from_nbt(entity, entity_id_manager))),
-				"minecraft:ender_dragon" => output.push(Entity::EnderDragon(crate::entity::EnderDragon::from_nbt(entity, entity_id_manager))),
+				"minecraft:ender_dragon" => {
+					entity_id_manager.advance_by(8);
+					output.push(Entity::EnderDragon(crate::entity::EnderDragon::from_nbt(entity, entity_id_manager)))
+				}
 				"minecraft:end_crystal" => output.push(Entity::EndCrystal(crate::entity::EndCrystal::from_nbt(entity, entity_id_manager))),
 				"minecraft:zombie" => output.push(Entity::Zombie(crate::entity::Zombie::from_nbt(entity, entity_id_manager))),
 				"minecraft:skeleton" => output.push(Entity::Skeleton(crate::entity::Skeleton::from_nbt(entity, entity_id_manager))),
@@ -364,6 +364,7 @@ impl super::WorldLoader for Loader {
 				"minecraft:zombified_piglin" => {
 					output.push(Entity::ZombifiedPiglin(crate::entity::ZombifiedPiglin::from_nbt(entity, entity_id_manager)))
 				}
+				"minecraft:eye_of_ender" => output.push(Entity::EyeOfEnder(crate::entity::EyeOfEnder::from_nbt(entity, entity_id_manager))),
 				_ => println!("tried loading unknown entity {entity_type} from disk"),
 			};
 		}
@@ -416,18 +417,145 @@ impl super::WorldLoader for Loader {
 
 		let level_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
 
-		return BlockPosition {
-			x: level_data.get_child("Data").unwrap().get_child("SpawnX").unwrap().as_int(),
-			y: level_data.get_child("Data").unwrap().get_child("SpawnY").unwrap().as_int() as i16,
-			z: level_data.get_child("Data").unwrap().get_child("SpawnZ").unwrap().as_int(),
-		};
+		if level_data.get_child("Data").unwrap().get_child("SpawnX").is_some() {
+			return BlockPosition {
+				x: level_data.get_child("Data").unwrap().get_child("SpawnX").unwrap().as_int(),
+				y: level_data.get_child("Data").unwrap().get_child("SpawnY").unwrap().as_int() as i16,
+				z: level_data.get_child("Data").unwrap().get_child("SpawnZ").unwrap().as_int(),
+			};
+		} else {
+			return BlockPosition {
+				x: level_data.get_child("Data").unwrap().get_child("spawn").unwrap().get_child("pos").unwrap().as_int_array()[0],
+				y: level_data.get_child("Data").unwrap().get_child("spawn").unwrap().get_child("pos").unwrap().as_int_array()[1] as i16,
+				z: level_data.get_child("Data").unwrap().get_child("spawn").unwrap().get_child("pos").unwrap().as_int_array()[2],
+			};
+		}
 	}
 
-	fn write_level_dat(&self, default_spawn_location: BlockPosition) {
+	fn get_world_age(&self) -> i64 {
+		let mut world_clocks_path = self.path.clone();
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
+
+		let Ok(mut file) = File::open(&world_clocks_path) else {
+			return 0;
+		};
+
+		let mut compressed_file_content: Vec<u8> = Vec::new();
+		file.read_to_end(&mut compressed_file_content).unwrap();
+
+		let mut file_content: Vec<u8> = Vec::new();
+		let mut decoder: GzDecoder<&[u8]> = GzDecoder::new(compressed_file_content.as_slice());
+		decoder.read_to_end(&mut file_content).unwrap();
+
+		let level_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
+
+		let default = NbtTag::default();
+		return level_data
+			.get_child("data")
+			.unwrap_or(&default)
+			.get_child("minecraft:overworld")
+			.unwrap_or(&default)
+			.get_child("total_ticks")
+			.unwrap_or(&NbtTag::Long("total_ticks".to_string(), 0))
+			.as_long();
+	}
+
+	fn get_time(&self) -> i64 {
+		let mut world_clocks_path = self.path.clone();
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
+
+		let Ok(mut file) = File::open(&world_clocks_path) else {
+			return 0;
+		};
+
+		let mut compressed_file_content: Vec<u8> = Vec::new();
+		file.read_to_end(&mut compressed_file_content).unwrap();
+
+		let mut file_content: Vec<u8> = Vec::new();
+		let mut decoder: GzDecoder<&[u8]> = GzDecoder::new(compressed_file_content.as_slice());
+		decoder.read_to_end(&mut file_content).unwrap();
+
+		let level_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
+
+		let default = NbtTag::default();
+		return level_data
+			.get_child("data")
+			.unwrap_or(&default)
+			.get_child("minecraft:overworld")
+			.unwrap_or(&default)
+			.get_child("Time")
+			.unwrap_or(&NbtTag::Long("Time".to_string(), 0))
+			.as_long();
+	}
+
+	fn get_ender_dragon_state(&self) -> (bool, Option<u128>) {
+		let mut ender_dragon_fight_path = self.path.clone();
+		ender_dragon_fight_path.push(PathBuf::from_str("data/minecraft/ender_dragon_fight.dat").unwrap());
+
+		let Ok(mut file) = File::open(&ender_dragon_fight_path) else {
+			return (false, None);
+		};
+
+		let mut compressed_file_content: Vec<u8> = Vec::new();
+		file.read_to_end(&mut compressed_file_content).unwrap();
+
+		let mut file_content: Vec<u8> = Vec::new();
+		let mut decoder: GzDecoder<&[u8]> = GzDecoder::new(compressed_file_content.as_slice());
+		decoder.read_to_end(&mut file_content).unwrap();
+
+		let level_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
+
+		let default = NbtTag::default();
+		let dragon_killed = level_data.get_child("data").unwrap_or(&default).get_child("dragon_killed").unwrap_or(&default).as_byte() == 1;
+		let has_dragon_uuid = level_data.get_child("data").unwrap_or(&default).get_child("dragon_uuid").is_some();
+		let dragon_uuid = if has_dragon_uuid {
+			Some(
+				level_data
+					.get_child("data")
+					.unwrap_or(&default)
+					.get_child("dragon_uuid")
+					.unwrap_or(&default)
+					.as_int_array()
+					.into_iter()
+					.enumerate()
+					.map(|x| (x.1 as u128) << (32 * (3 - x.0)))
+					.reduce(|a, b| a | b)
+					.unwrap(),
+			)
+		} else {
+			None
+		};
+
+		return (dragon_killed, dragon_uuid);
+	}
+
+	fn write_level_dat(
+		&self,
+		default_spawn_location: BlockPosition,
+		world_age: i64,
+		time: i64,
+		dragon_killed: bool,
+		dragon_uuid: Option<u128>,
+	) {
+		let mut data_directory = self.path.clone();
+		data_directory.push(PathBuf::from_str("data/minecraft").unwrap());
+		if !data_directory.is_dir() {
+			std::fs::DirBuilder::new().recursive(true).create(data_directory).unwrap();
+		}
+
 		let mut level_dat_path = self.path.clone();
 		level_dat_path.push(PathBuf::from_str("level.dat").unwrap());
 
-		let mut file = OpenOptions::new().read(true).write(true).truncate(true).create(true).open(level_dat_path).unwrap();
+		let mut world_clocks_path = self.path.clone();
+		world_clocks_path.push(PathBuf::from_str("data/minecraft/world_clocks.dat").unwrap());
+
+		let mut ender_dragon_fight_path = self.path.clone();
+		ender_dragon_fight_path.push(PathBuf::from_str("data/minecraft/ender_dragon_fight.dat").unwrap());
+
+		let mut level_file = OpenOptions::new().read(true).write(true).truncate(true).create(true).open(level_dat_path).unwrap();
+		let mut world_clocks_file = OpenOptions::new().read(true).write(true).truncate(true).create(true).open(world_clocks_path).unwrap();
+		let mut ender_dragon_fight_file =
+			OpenOptions::new().read(true).write(true).truncate(true).create(true).open(ender_dragon_fight_path).unwrap();
 
 		let level_data = NbtTag::Root(vec![NbtTag::TagCompound(
 			"Data".to_string(),
@@ -435,15 +563,60 @@ impl super::WorldLoader for Loader {
 				NbtTag::Int("SpawnX".to_string(), default_spawn_location.x),
 				NbtTag::Int("SpawnY".to_string(), default_spawn_location.y as i32),
 				NbtTag::Int("SpawnZ".to_string(), default_spawn_location.z),
+				NbtTag::Long("Time".to_string(), time),
 			],
 		)]);
+
+		let world_clocks_data = NbtTag::Root(vec![
+			NbtTag::TagCompound(
+				"data".to_string(),
+				vec![NbtTag::TagCompound(
+					"minecraft:overworld".to_string(),
+					vec![
+						NbtTag::Byte("paused".to_string(), 0),
+						NbtTag::Long("total_ticks".to_string(), world_age),
+						NbtTag::Long("Time".to_string(), time),
+					],
+				)],
+			),
+			NbtTag::Int("DataVersion".to_string(), 4772),
+		]);
+
+		let mut ender_dragon_fight_nbt = vec![NbtTag::Byte("dragon_killed".to_string(), if dragon_killed { 1 } else { 0 })];
+		if let Some(dragon_uuid) = dragon_uuid {
+			ender_dragon_fight_nbt.push(NbtTag::IntArray(
+				"dragon_uuid".to_string(),
+				vec![
+					(dragon_uuid >> 96) as i32,
+					(dragon_uuid << 32 >> 96) as i32,
+					(dragon_uuid << 64 >> 96) as i32,
+					(dragon_uuid << 96 >> 96) as i32,
+				],
+			));
+		}
+		let ender_dragon_fight_data =
+			NbtTag::Root(vec![NbtTag::TagCompound("data".to_string(), ender_dragon_fight_nbt), NbtTag::Int("DataVersion".to_string(), 4772)]);
 
 		let mut uncompressed_data = crate::serialize::nbt_disk(level_data);
 		let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
 		encoder.write_all(uncompressed_data.as_mut_slice()).unwrap();
 		let compressed_data = encoder.finish().unwrap();
-		file.write_all(&compressed_data).unwrap();
-		file.flush().unwrap();
+		level_file.write_all(&compressed_data).unwrap();
+		level_file.flush().unwrap();
+
+		let mut uncompressed_data = crate::serialize::nbt_disk(world_clocks_data);
+		let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+		encoder.write_all(uncompressed_data.as_mut_slice()).unwrap();
+		let compressed_data = encoder.finish().unwrap();
+		world_clocks_file.write_all(&compressed_data).unwrap();
+		world_clocks_file.flush().unwrap();
+
+		let mut uncompressed_data = crate::serialize::nbt_disk(ender_dragon_fight_data);
+		let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+		encoder.write_all(uncompressed_data.as_mut_slice()).unwrap();
+		let compressed_data = encoder.finish().unwrap();
+		ender_dragon_fight_file.write_all(&compressed_data).unwrap();
+		ender_dragon_fight_file.flush().unwrap();
 	}
 }
 
@@ -779,7 +952,6 @@ fn save_region_to_disk(region: (i32, i32), chunks: &[&Chunk], path: PathBuf, blo
 
 					iteration += 1;
 				}
-				assert!(long != 0);
 				output.push(long as i64);
 			}
 			heightmap_tags.push(NbtTag::LongArray("MOTION_BLOCKING".to_string(), output));
@@ -806,7 +978,6 @@ fn save_region_to_disk(region: (i32, i32), chunks: &[&Chunk], path: PathBuf, blo
 
 					iteration += 1;
 				}
-				assert!(long != 0);
 				output.push(long as i64);
 			}
 			heightmap_tags.push(NbtTag::LongArray("MOTION_BLOCKING_NO_LEAVES".to_string(), output));
@@ -833,7 +1004,6 @@ fn save_region_to_disk(region: (i32, i32), chunks: &[&Chunk], path: PathBuf, blo
 
 					iteration += 1;
 				}
-				assert!(long != 0);
 				output.push(long as i64);
 			}
 			heightmap_tags.push(NbtTag::LongArray("OCEAN_FLOOR".to_string(), output));
@@ -862,7 +1032,6 @@ fn save_region_to_disk(region: (i32, i32), chunks: &[&Chunk], path: PathBuf, blo
 
 					iteration += 1;
 				}
-				assert!(long != 0);
 				output.push(long as i64);
 			}
 			heightmap_tags.push(NbtTag::LongArray("WORLD_SURFACE".to_string(), output));

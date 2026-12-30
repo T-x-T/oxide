@@ -10,6 +10,7 @@ pub fn init(game: &mut Game) {
 			properties: ParserProperty::ResourceKey("minecraft:entity_type".to_string()),
 			next_arguments: Vec::new(),
 			optional: false,
+			is_literal: false,
 		}],
 	});
 }
@@ -24,8 +25,9 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 
 	let position = players.iter().find(|x| x.peer_socket_address == socket_addr).unwrap().get_position();
 
+	let entity_type = command.replace("summon ", "");
 	let new_entity = entity::new(
-		command.replace("summon ", "").as_str(),
+		entity_type.as_str(),
 		CommonEntity {
 			position,
 			velocity: EntityPosition::default(),
@@ -35,6 +37,27 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 		},
 		NbtListTag::TagCompound(Vec::new()),
 	);
+
+	if entity_type == "minecraft:ender_dragon" {
+		game.entity_id_manager.advance_by(8);
+		game.packet_sender.send_packet_to_everyone(
+			&players,
+			lib::packets::clientbound::play::BossBar::PACKET_ID,
+			lib::packets::clientbound::play::BossBar {
+				uuid: 0,
+				action: lib::packets::clientbound::play::BossBarAction::Add {
+					title: NbtTag::Root(vec![
+						NbtTag::String("type".to_string(), "text".to_string()),
+						NbtTag::String("text".to_string(), "AAAAAAH The Ender DRAGON!!!".to_string()),
+					]),
+					health: 1.0,
+					color: 5,
+					division: 1,
+					flags: 0b0000_0111,
+				},
+			},
+		);
+	}
 
 	let Some(new_entity) = new_entity else {
 		game.packet_sender.send_packet_to_player(

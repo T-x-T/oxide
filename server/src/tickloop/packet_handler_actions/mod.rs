@@ -1,12 +1,13 @@
 use super::*;
 
-mod break_block;
 mod click_container;
 mod close_container;
 mod interact;
 mod move_player;
 mod new_player;
 mod pick_item_from_block;
+mod player_action;
+mod player_command;
 mod respawn;
 mod send_chat_message;
 mod send_command;
@@ -66,23 +67,20 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 				pick_item_from_block::process(peer_addr, location, game.clone(), players_clone);
 			}
 			PacketHandlerAction::SwingArm(peer_addr, hand) => {
-				let entity_id = players_clone.iter().find(|x| x.peer_socket_address == peer_addr).unwrap().entity_id;
+				let entity_id = players_clone.iter().find(|x| x.peer_socket_address == peer_addr).unwrap().get_common_entity_data().entity_id;
 
 				for other_player in players_clone.iter() {
 					if other_player.peer_socket_address != peer_addr {
 						game.packet_sender.send_packet_to_player(
 							&other_player.peer_socket_address,
 							lib::packets::clientbound::play::EntityAnimation::PACKET_ID,
-							lib::packets::clientbound::play::EntityAnimation {
-								entity_id,
-								animation: if hand == 0 { 0 } else { 3 },
-							},
+							lib::packets::clientbound::play::EntityAnimation { entity_id, animation: if hand == 0 { 0 } else { 3 } },
 						);
 					}
 				}
 			}
-			PacketHandlerAction::BreakBlock(peer_addr, status, location, _face, sequence_id) => {
-				break_block::process(peer_addr, status, location, sequence_id, game.clone());
+			PacketHandlerAction::PlayerAction(peer_addr, status, location, _face, sequence_id) => {
+				player_action::process(peer_addr, status, location, sequence_id, game.clone(), players_clone);
 			}
 			PacketHandlerAction::UseItemOn(peer_addr, parsed_packet) => {
 				use_item_on::process(peer_addr, parsed_packet, game.clone(), players_clone);
@@ -125,7 +123,10 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 			PacketHandlerAction::Respawn(peer_addr) => {
 				respawn::process(peer_addr, game.clone(), players_clone);
 			}
-			PacketHandlerAction::UseItem(peer_addr, parsed_packet) => use_item::process(peer_addr, parsed_packet, game.clone()),
+			PacketHandlerAction::UseItem(peer_addr, parsed_packet) => use_item::process(peer_addr, players_clone, parsed_packet, game.clone()),
+			PacketHandlerAction::PlayerCommand(peer_addr, parsed_packet) => {
+				player_command::process(peer_addr, game.clone(), players_clone, parsed_packet)
+			}
 		}
 	}
 	*game.packet_handler_actions.lock().unwrap() = Vec::new();

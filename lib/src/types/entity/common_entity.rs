@@ -1,8 +1,11 @@
+use crate::block;
+
 use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CommonEntity {
 	pub position: EntityPosition,
+	pub last_position: EntityPosition,
 	pub velocity: EntityPosition,
 	pub uuid: u128,
 	pub entity_id: i32,
@@ -24,6 +27,8 @@ pub struct CommonEntity {
 	pub ticks_frozen: i32,
 	pub debug_data_pathfinding: Option<DebugEntityPath>,
 	pub collision_shape: CollisionShape,
+	pub current_path: Vec<BlockPosition>,
+	pub current_path_ttl: u8,
 }
 
 #[derive(Debug)]
@@ -32,6 +37,7 @@ pub enum AiBehavior {
 	MoveTowardsPlayer,
 	MoveTowardsPlayerWithMinDistance(f64),
 	Wander,
+	EnderDragon,
 }
 
 #[derive(Debug)]
@@ -48,10 +54,7 @@ pub trait CommonEntityTrait {
 	where
 		Self: std::marker::Sized,
 	{
-		let mut common_data = CommonEntity {
-			entity_id: entity_id_manager.get_new(),
-			..Default::default()
-		};
+		let mut common_data = CommonEntity { entity_id: entity_id_manager.get_new(), ..Default::default() };
 
 		let x = value.get_child("Pos").unwrap().as_list()[0].as_double();
 		let y = value.get_child("Pos").unwrap().as_list()[1].as_double();
@@ -59,13 +62,7 @@ pub trait CommonEntityTrait {
 		let yaw = value.get_child("Rotation").unwrap().as_list()[0].as_float();
 		let pitch = value.get_child("Rotation").unwrap().as_list()[1].as_float();
 
-		common_data.position = EntityPosition {
-			x,
-			y,
-			z,
-			yaw,
-			pitch,
-		};
+		common_data.position = EntityPosition { x, y, z, yaw, pitch };
 
 		if value.get_child("Motion").is_some() {
 			common_data.velocity = EntityPosition {
@@ -155,14 +152,7 @@ pub trait CommonEntityTrait {
 		let mut new_entity = Self::new(common_data, value.clone());
 
 		let (height, width) = new_entity.get_hitbox();
-		let cuboid = Cuboid {
-			x1: -(width / 2.0),
-			y1: 0.0,
-			z1: -(width / 2.0),
-			x2: width / 2.0,
-			y2: height,
-			z2: width / 2.0,
-		};
+		let cuboid = Cuboid { x1: -(width / 2.0), y1: 0.0, z1: -(width / 2.0), x2: width / 2.0, y2: height, z2: width / 2.0 };
 
 		new_entity.get_common_entity_data_mut().collision_shape =
 			CollisionShape::new_from_cuboid(cuboid, new_entity.get_common_entity_data().position);
@@ -177,7 +167,7 @@ pub trait CommonEntityTrait {
 	}
 	fn set_common_entity_data(&mut self, common_entity_data: CommonEntity);
 	fn get_type(&self) -> i32;
-	fn get_type_string(&self) -> String {
+	fn get_type_string(&self) -> &'static str {
 		return data::entities::get_name_from_id(self.get_type());
 	}
 	fn get_mob_type(&self) -> MobType {
@@ -208,6 +198,7 @@ pub trait CommonEntityTrait {
 	) -> Vec<EntityTickOutcome> {
 		let mut output: Vec<EntityTickOutcome> = Vec::new();
 
+		//Mob death
 		if self.is_mob() {
 			let mob_data = self.get_mob_data_mut();
 
@@ -228,14 +219,32 @@ pub trait CommonEntityTrait {
 
 			if mob_data.health <= 0.0 {
 				mob_data.death_time = 1;
-				return vec![EntityTickOutcome::SelfDied];
+				if self.get_type_string() == "minecraft:ender_dragon" {
+					packet_sender.send_packet_to_everyone(
+						players,
+						crate::packets::clientbound::play::BossBar::PACKET_ID,
+						crate::packets::clientbound::play::BossBar { uuid: 0, action: crate::packets::clientbound::play::BossBarAction::Remove },
+					);
+					output.push(EntityTickOutcome::EnderDragonKilled);
+				}
+				output.push(EntityTickOutcome::SelfDied);
+				return output;
 			}
 		}
 
-		if crate::HOSTILE_OVERWORLD_SPAWNABLE_MOBS.contains(&self.get_type_string().as_str()) {
+		//Remove hostile spawnable mobs that are too far away from players
+		let all_hostile_spawnable_mobs: Vec<&str> = vec![
+			crate::HOSTILE_END_SPAWNABLE_MOBS.to_vec(),
+			crate::HOSTILE_NETHER_SPAWNABLE_MOBS.to_vec(),
+			crate::HOSTILE_OVERWORLD_SPAWNABLE_MOBS.to_vec(),
+		]
+		.into_iter()
+		.flatten()
+		.collect();
+		if all_hostile_spawnable_mobs.contains(&self.get_type_string()) {
 			let distance_to_closest_player = players
 				.iter()
-				.filter(|x| x.get_dimension() == dimension.name)
+				.filter(|x| x.get_dimension() == dimension.name) //this means we dont despawn if there are no players in current dimension
 				.map(|x| x.get_position().distance_to(self.get_common_entity_data().position))
 				.min_by(|a, b| a.total_cmp(b))
 				.unwrap_or_default();
@@ -245,97 +254,166 @@ pub trait CommonEntityTrait {
 			}
 		}
 
-		if !(self.is_mob() && self.get_mob_data().hurt_time != 0) {
-			if self.is_on_ground(dimension, block_state_data) {
-				self.get_common_entity_data_mut().position.y = self.get_common_entity_data_mut().position.y.floor();
-			} else {
+		//movement stuffs (skip for players)
+		if self.get_type_string() != "minecraft:player" {
+			//gravity
+			if self.get_type_string() != "minecraft:eye_of_ender" && self.get_type_string() != "minecraft:ender_dragon" {
 				self.get_common_entity_data_mut().velocity.y -= 0.08;
 			}
-		}
 
-		//the order in which these are applied differs between different entities, see https://minecraft.wiki/w/Entity#Motion
-		let velocity = self.get_common_entity_data().velocity;
-		self.get_common_entity_data_mut().velocity = EntityPosition {
-			x: velocity.x * 0.91,
-			y: velocity.y * 0.98,
-			z: velocity.z * 0.91,
-			..velocity
-		};
+			//drag on velocity
+			//the order in which these are applied differs between different entities, see https://minecraft.wiki/w/Entity#Motion
+			let velocity = self.get_common_entity_data().velocity;
+			self.get_common_entity_data_mut().velocity =
+				EntityPosition { x: velocity.x * 0.91, y: velocity.y * 0.98, z: velocity.z * 0.91, ..velocity };
 
+			//ai
+			let mut velocity_from_ai = EntityPosition::default();
+			let (ai_result, mut ai_tick_outcome) = self.execute_ai(players, dimension, block_state_data);
+			match ai_result {
+				AiExecutionResult::DoNothing => (),
+				AiExecutionResult::ApplyVelocity(x) => velocity_from_ai = x,
+			};
+			output.append(&mut ai_tick_outcome);
 
-		let mut velocity_from_ai = EntityPosition::default();
-		let (ai_result, mut ai_tick_outcome) = self.execute_ai(players, dimension, block_state_data);
-		match ai_result {
-			AiExecutionResult::DoNothing => (),
-			AiExecutionResult::ApplyVelocity(x) => velocity_from_ai = x,
-		};
-		output.append(&mut ai_tick_outcome);
+			//collision detection
+			let mut velocity = self.get_common_entity_data().velocity;
+			velocity += velocity_from_ai;
 
-		let mut velocity = self.get_common_entity_data().velocity;
-		velocity += velocity_from_ai;
+			let old_position = self.get_common_entity_data().position;
+			let mut next_position = old_position + velocity;
 
-		let old_position = self.get_common_entity_data().position;
-		let mut next_position = old_position + velocity;
+			let (mut x_collision_amount, mut y_collision_amount, mut z_collision_amount) = (0.0, 0.0, 0.0);
+			let mut collision_shape = self.get_common_entity_data().collision_shape.clone();
+			collision_shape.set_base_coordinates(next_position);
 
-		let (mut x_collision_amount, mut y_collision_amount, mut z_collision_amount) = (0.0, 0.0, 0.0);
-		let mut collision_shape = self.get_common_entity_data().collision_shape.clone();
-		collision_shape.set_base_coordinates(next_position);
+			let occupied_blocks = self.get_occupied_block_positions_between_entity_positions(old_position, next_position);
+			for occupied_block in occupied_blocks {
+				let block_state_id = dimension.get_block(occupied_block).unwrap_or(0);
+				if collision_shape.collides_with(&crate::block::get_collision_shape(block_state_id, occupied_block, block_state_data)) {
+					let collision_vector = (EntityPosition::from(occupied_block) - old_position) * velocity;
 
-		let occupied_blocks = self.get_occupied_block_positions_between_entity_positions(old_position, next_position);
-		for occupied_block in occupied_blocks {
-			let block_state_id = dimension.get_block(occupied_block).unwrap_or(0);
-			if collision_shape.collides_with(&crate::block::get_collision_shape(block_state_id, occupied_block, block_state_data)) {
-				let collision_vector = (EntityPosition::from(occupied_block) - old_position) * velocity;
+					x_collision_amount = collision_vector.x.abs();
+					y_collision_amount = collision_vector.y.abs();
+					z_collision_amount = collision_vector.z.abs();
 
-				x_collision_amount = collision_vector.x.abs();
-				y_collision_amount = collision_vector.y.abs();
-				z_collision_amount = collision_vector.z.abs();
+					break;
+				}
+			}
 
-				break;
+			//this probably falls apart when colliding with two blocks at once
+			if x_collision_amount > y_collision_amount && x_collision_amount > z_collision_amount {
+				next_position.x = old_position.x;
+				self.get_common_entity_data_mut().velocity.x = 0.0;
+			}
+
+			if y_collision_amount > x_collision_amount && y_collision_amount > z_collision_amount {
+				next_position.y = old_position.y;
+				self.get_common_entity_data_mut().velocity.y = 0.0;
+			}
+
+			if z_collision_amount > x_collision_amount && z_collision_amount > y_collision_amount {
+				next_position.z = old_position.z;
+				self.get_common_entity_data_mut().velocity.z = 0.0;
+			}
+
+			self.get_common_entity_data_mut().position = next_position;
+			self.get_common_entity_data_mut().collision_shape.set_base_coordinates(next_position);
+
+			if old_position != next_position {
+				let packet = crate::packets::clientbound::play::UpdateEntityPosition {
+					entity_id: self.get_common_entity_data().entity_id,
+					delta_x: ((next_position.x * 4096.0) - (old_position.x * 4096.0)) as i16,
+					delta_y: ((next_position.y * 4096.0) - (old_position.y * 4096.0)) as i16,
+					delta_z: ((next_position.z * 4096.0) - (old_position.z * 4096.0)) as i16,
+					on_ground: self.is_on_ground(dimension, block_state_data),
+				};
+
+				//TODO: this should be handled in the EntityTickOutcome handling, maybe with a new variant like EntityMoved
+				packet_sender.send_packet_to_everyone_in_dimension(
+					players,
+					&dimension.name,
+					crate::packets::clientbound::play::UpdateEntityPosition::PACKET_ID,
+					packet,
+				);
+
+				output.push(EntityTickOutcome::Updated);
+			}
+		} //end movement stuff
+
+		//fall damage
+		if self.get_type_string() != "minecraft:item"
+			&& self.get_type_string() != "minecraft:eye_of_ender"
+			&& self.get_type_string() != "minecraft:ender_dragon"
+		{
+			let self_is_in_block_resetting_falldamage = self.is_in_fall_damage_resetting_block(dimension);
+			if self_is_in_block_resetting_falldamage {
+				self.get_common_entity_data_mut().fall_distance = 0.0;
+			}
+			if !self_is_in_block_resetting_falldamage {
+				let distance_fallen_since_last_tick = self.get_common_entity_data().last_position.y - self.get_common_entity_data().position.y;
+				if distance_fallen_since_last_tick > 0.0 {
+					self.get_common_entity_data_mut().fall_distance += distance_fallen_since_last_tick;
+				} else {
+					let fall_damage_multiplier = 1.0; //will be important with enchantments and such
+					let safe_fall_height = 4.0;
+					let fall_damage = ((self.get_common_entity_data().fall_distance - safe_fall_height) * fall_damage_multiplier).ceil();
+					if fall_damage > 0.0 {
+						output.push(EntityTickOutcome::DamageSelf(fall_damage as f32));
+					}
+					self.get_common_entity_data_mut().fall_distance = 0.0;
+				}
 			}
 		}
 
-		//this probably falls apart when colliding with two blocks at once
-		if x_collision_amount > y_collision_amount && x_collision_amount > z_collision_amount {
-			next_position.x = old_position.x;
-			self.get_common_entity_data_mut().velocity.x = 0.0;
-		}
-
-		if y_collision_amount > x_collision_amount && y_collision_amount > z_collision_amount {
-			next_position.y = old_position.y;
-			self.get_common_entity_data_mut().velocity.y = 0.0;
-		}
-
-		if z_collision_amount > x_collision_amount && z_collision_amount > y_collision_amount {
-			next_position.z = old_position.z;
-			self.get_common_entity_data_mut().velocity.z = 0.0;
-		}
-
-
-		self.get_common_entity_data_mut().position = next_position;
-		self.get_common_entity_data_mut().collision_shape.set_base_coordinates(next_position);
-
-		if old_position != self.get_common_entity_data().position {
-			let packet = crate::packets::clientbound::play::UpdateEntityPosition {
-				entity_id: self.get_common_entity_data().entity_id,
-				delta_x: ((self.get_common_entity_data().position.x * 4096.0) - (old_position.x * 4096.0)) as i16,
-				delta_y: ((self.get_common_entity_data().position.y * 4096.0) - (old_position.y * 4096.0)) as i16,
-				delta_z: ((self.get_common_entity_data().position.z * 4096.0) - (old_position.z * 4096.0)) as i16,
-				on_ground: self.is_on_ground(dimension, block_state_data),
+		//Portal teleportation
+		if self.get_common_entity_data().last_position != self.get_common_entity_data().position {
+			let position = EntityPosition {
+				x: self.get_common_entity_data().position.x - 0.5,
+				z: self.get_common_entity_data().position.z - 0.5,
+				..self.get_common_entity_data().position
 			};
+			let blocks_to_check =
+				[BlockPosition::from(position), BlockPosition { y: BlockPosition::from(position).y + 1, ..BlockPosition::from(position) }];
 
-			packet_sender.send_packet_to_everyone_in_dimension(
-				players,
-				&dimension.name,
-				crate::packets::clientbound::play::UpdateEntityPosition::PACKET_ID,
-				packet,
-			);
+			let mut teleported = false;
+			for block_to_check in blocks_to_check {
+				let block_state_id = dimension.get_block(block_to_check).unwrap_or_default();
+				if self.get_common_entity_data_mut().portal_cooldown == 0
+					&& data::blocks::get_block_from_name("minecraft:nether_portal", block_state_data).states.iter().any(|x| x.id == block_state_id)
+				{
+					teleported = true;
+					if dimension.name.as_str() == "minecraft:overworld" {
+						output.push(EntityTickOutcome::UseNetherPortal("minecraft:the_nether".to_string()));
+					} else {
+						output.push(EntityTickOutcome::UseNetherPortal("minecraft:overworld".to_string()));
+					}
+				}
+			}
+			if teleported {
+				self.get_common_entity_data_mut().portal_cooldown = 20;
+			} else if self.get_common_entity_data().portal_cooldown > 0 {
+				self.get_common_entity_data_mut().portal_cooldown -= 1;
+			}
 
-			output.push(EntityTickOutcome::Updated);
+			let block_at_position = dimension.get_block(position.into()).unwrap_or_default();
+			let end_portal_block_id = data::blocks::get_block_from_name("minecraft:end_portal", block_state_data).states.first().unwrap().id;
+			if block_at_position == end_portal_block_id {
+				if dimension.name.as_str() == "minecraft:the_end" {
+					output.push(EntityTickOutcome::UseEndPortal("minecraft:overworld".to_string()));
+				} else {
+					output.push(EntityTickOutcome::UseEndPortal("minecraft:the_end".to_string()));
+				}
+			}
 		}
 
+		if self.get_common_entity_data().current_path_ttl > 0 {
+			self.get_common_entity_data_mut().current_path_ttl -= 1;
+		}
 
 		output.append(&mut self.extra_tick(dimension, players, packet_sender, entity_id_manager, block_state_data));
+
+		self.get_common_entity_data_mut().last_position = self.get_common_entity_data().position;
 
 		return output;
 	}
@@ -358,13 +436,20 @@ pub trait CommonEntityTrait {
 		block_states: &HashMap<String, basic_types::blocks::Block>,
 	) -> bool {
 		let block_positions_to_check = self.get_occupied_block_positions_at_entity_position(entity_position_to_check);
+		let mut entity_collision_shape = self.get_common_entity_data().collision_shape.clone();
+
+		//seems like the center off the hitbox is offset by half a block from the entity position
+		let x_offset = 0.5;
+		let z_offset = 0.5;
+		entity_collision_shape.set_base_coordinates(EntityPosition {
+			x: entity_position_to_check.x + x_offset,
+			z: entity_position_to_check.z + z_offset,
+			..entity_position_to_check
+		});
 
 		for block_position_to_check in block_positions_to_check {
 			let block_at_location = dimension.get_block(block_position_to_check).unwrap_or(0);
 			let block_collision_shape = crate::block::get_collision_shape(block_at_location, block_position_to_check, block_states);
-
-			let mut entity_collision_shape = self.get_common_entity_data_cloned().collision_shape; //must call _cloned variant, because Player only implements this
-			entity_collision_shape.set_base_coordinates(entity_position_to_check);
 
 			if entity_collision_shape.collides_with(&block_collision_shape) {
 				return true;
@@ -393,6 +478,10 @@ pub trait CommonEntityTrait {
 		return (1.7, 0.6);
 	}
 
+	fn get_eye_height(&self) -> f64 {
+		return 1.445;
+	}
+
 	fn get_occupied_block_positions(&self) -> Vec<BlockPosition> {
 		return self.get_occupied_block_positions_at_entity_position(self.get_common_entity_data().position);
 	}
@@ -416,43 +505,27 @@ pub trait CommonEntityTrait {
 
 		let (height, width) = self.get_hitbox();
 
-		let x_min = position_to_check.x + x_offset - (width / 2.0);
-		let x_max = position_to_check.x + x_offset + (width / 2.0);
-		let x_range: Vec<i32> = ((if x_min.is_sign_positive() { x_min.floor() } else { x_min.ceil() } as i32)..=(if x_max.is_sign_positive() {
-			x_max.floor()
-		} else {
-			x_max.ceil()
-		} as i32))
-			.collect();
+		let x_min_float = position_to_check.x + x_offset - (width / 2.0);
+		let x_max_float = position_to_check.x + x_offset + (width / 2.0);
+		let x_min = if x_min_float.is_sign_positive() { x_min_float.floor() } else { x_min_float.ceil() } as i32;
+		let x_max = if x_max_float.is_sign_positive() { x_max_float.floor() } else { x_max_float.ceil() } as i32;
 
-		let y_min = position_to_check.y;
-		let y_max = position_to_check.y + height - 0.01;
-		let y_range: Vec<i16> = ((if y_min.is_sign_positive() { y_min.floor() } else { y_min.ceil() } as i16)..=(if y_max.is_sign_positive() {
-			y_max.floor()
-		} else {
-			y_max.ceil()
-		} as i16))
-			.collect();
+		let y_min_float = position_to_check.y;
+		let y_max_float = position_to_check.y + height - 0.01;
+		let y_min = if y_min_float.is_sign_positive() { y_min_float.floor() } else { y_min_float.ceil() } as i16;
+		let y_max = if y_max_float.is_sign_positive() { y_max_float.floor() } else { y_max_float.ceil() } as i16;
 
-		let z_min = position_to_check.z + z_offset - (width / 2.0);
-		let z_max = position_to_check.z + z_offset + (width / 2.0);
-		let z_range: Vec<i32> = ((if z_min.is_sign_positive() { z_min.floor() } else { z_min.ceil() } as i32)..=(if z_max.is_sign_positive() {
-			z_max.floor()
-		} else {
-			z_max.ceil()
-		} as i32))
-			.collect();
+		let z_min_float = position_to_check.z + z_offset - (width / 2.0);
+		let z_max_float = position_to_check.z + z_offset + (width / 2.0);
+		let z_min = if z_min_float.is_sign_positive() { z_min_float.floor() } else { z_min_float.ceil() } as i32;
+		let z_max = if z_max_float.is_sign_positive() { z_max_float.floor() } else { z_max_float.ceil() } as i32;
 
-		let mut output: Vec<BlockPosition> = Vec::with_capacity(x_range.len() * y_range.len() * z_range.len());
+		let mut output: Vec<BlockPosition> = Vec::new();
 
-		for x in x_range {
-			for y in y_range.iter() {
-				for z in z_range.iter() {
-					output.push(BlockPosition {
-						x,
-						y: *y,
-						z: *z,
-					});
+		for x in x_min..=x_max {
+			for y in y_min..=y_max {
+				for z in z_min..=z_max {
+					output.push(BlockPosition { x, y, z });
 				}
 			}
 		}
@@ -501,6 +574,7 @@ pub trait CommonEntityTrait {
 					.iter()
 					.map(|x| (x, self.get_common_entity_data().position.distance_to(x.get_position())))
 					.filter(|x| x.1 < 25.0)
+					.filter(|x| self.can_see_player(x.0, dimension, block_state_data))
 					.collect::<Vec<(&Player, f64)>>();
 				player_distances.sort_by(|a, b| a.1.total_cmp(&b.1));
 				let closest_player = player_distances.first();
@@ -511,6 +585,7 @@ pub trait CommonEntityTrait {
 					(AiExecutionResult::DoNothing, Vec::new())
 				}
 			}
+			AiBehavior::EnderDragon => (self.execute_ai_ender_dragon(), Vec::new()),
 		};
 	}
 
@@ -547,8 +622,37 @@ pub trait CommonEntityTrait {
 		}
 	}
 
+	fn execute_ai_ender_dragon(&mut self) -> AiExecutionResult {
+		if self.get_mob_data().wander_to.is_none() || self.get_mob_data().wandered_for > 600 {
+			let mut rng = rand::rng();
+
+			self.get_mob_data_mut().wander_to =
+				Some(BlockPosition { x: rng.random_range(-60..=60), y: rng.random_range(70..=110), z: rng.random_range(-60..=60) });
+
+			self.get_mob_data_mut().wandered_for = 0;
+		}
+
+		self.get_mob_data_mut().wandered_for += 1;
+
+		let velocity_towards_goal = EntityPosition::from(self.get_mob_data().wander_to.unwrap()) - self.get_common_entity_data().position;
+		let distance_towards_goal = self.get_common_entity_data().position.distance_to(self.get_mob_data().wander_to.unwrap().into());
+		if distance_towards_goal < 4.0 {
+			self.get_mob_data_mut().wander_to = None;
+			return AiExecutionResult::DoNothing;
+		} else {
+			let speed = 0.5;
+			return AiExecutionResult::ApplyVelocity(EntityPosition {
+				x: (velocity_towards_goal.x / (distance_towards_goal + 1.0)) * speed,
+				y: (velocity_towards_goal.y / (distance_towards_goal + 1.0)) * speed,
+				z: (velocity_towards_goal.z / (distance_towards_goal + 1.0)) * speed,
+				yaw: 0.0,
+				pitch: 0.0,
+			});
+		}
+	}
+
 	fn execute_ai_move_towards_player(
-		&self,
+		&mut self,
 		players: &[Player],
 		dimension: &Dimension,
 		block_state_data: &HashMap<String, basic_types::blocks::Block>,
@@ -572,11 +676,50 @@ pub trait CommonEntityTrait {
 	}
 
 	fn ai_move_towards_goal(
-		&self,
+		&mut self,
 		goal: EntityPosition,
 		dimension: &Dimension,
 		block_states: &HashMap<String, basic_types::blocks::Block>,
 	) -> (EntityPosition, Vec<EntityTickOutcome>) {
+		let starting_point = BlockPosition::from(self.get_common_entity_data().position);
+
+		let path = if self.get_common_entity_data().current_path.is_empty() || self.get_common_entity_data().current_path_ttl == 0 {
+			self.get_common_entity_data_mut().current_path_ttl = crate::PATHFINDING_CACHE_TTL;
+			self.ai_calculate_path_towards_goal(goal, dimension, block_states).into_iter().filter(|x| *x != starting_point).collect()
+		} else {
+			std::mem::take(&mut self.get_common_entity_data_mut().current_path)
+		};
+
+		let path: Vec<BlockPosition> = path.into_iter().filter(|x| *x != self.get_common_entity_data().position.into()).collect();
+
+		if path.is_empty() {
+			return (EntityPosition::default(), vec![EntityTickOutcome::UpdateDebugDataPathfinding(None)]);
+		}
+
+		let last_node = path.last().cloned().unwrap();
+
+		self.get_common_entity_data_mut().current_path = path;
+
+		let speed = 0.075;
+
+		return (
+			EntityPosition {
+				x: (last_node.x - starting_point.x) as f64 * speed,
+				y: if last_node.y > starting_point.y { 1.0 } else { 0.0 },
+				z: (last_node.z - starting_point.z) as f64 * speed,
+				yaw: 0.0,
+				pitch: 0.0,
+			},
+			Vec::new(),
+		);
+	}
+
+	fn ai_calculate_path_towards_goal(
+		&self,
+		goal: EntityPosition,
+		dimension: &Dimension,
+		block_states: &HashMap<String, basic_types::blocks::Block>,
+	) -> Vec<BlockPosition> {
 		let goal_block = BlockPosition::from(goal);
 		let starting_point = BlockPosition::from(self.get_common_entity_data().position);
 		//println!("starting on block: {starting_point:?}");
@@ -605,99 +748,15 @@ pub trait CommonEntityTrait {
 				let mut current_node = node;
 				let mut current_cost = cost;
 				let mut current_parent = parent;
-				let mut last_node = node;
 				let mut nodes: Vec<(BlockPosition, f64)> = Vec::new();
 				loop {
 					nodes.push((current_node, current_cost));
 					//println!("current_node: {current_node:?} current_parent: {current_parent:?} last_node: {last_node:?}");
 					if current_node == starting_point {
-						//println!("next block towards goal: {last_node:?}");
-
-						//Update debug data
-						let debug_pathfinding_data = {
-							let mut lowest_cost_index = 0;
-							let mut lowest_cost = f64::INFINITY;
-							for (i, (_, cost, _)) in open.iter().enumerate() {
-								if *cost < lowest_cost {
-									lowest_cost = *cost;
-									lowest_cost_index = i;
-								}
-							}
-
-							DebugEntityPath {
-								reached: true,
-								next_block_index: lowest_cost_index as i32,
-								block_position: self.get_common_entity_data().position.into(),
-								nodes: nodes
-									.iter()
-									.map(|(node, cost)| DebugPathNode {
-										x: node.x,
-										y: node.y as i32,
-										z: node.z,
-										walked_distance: *cost as f32,
-										cost_malus: 0.0,
-										closed: true,
-										node_type: 0,
-										f: 0.0,
-									})
-									.collect(),
-								target_nodes: vec![DebugPathNode {
-									x: goal_block.x,
-									y: goal_block.y as i32,
-									z: goal_block.z,
-									walked_distance: 0.0,
-									cost_malus: 0.0,
-									closed: false,
-									node_type: 0,
-									f: 0.0,
-								}],
-								open_set: open
-									.iter()
-									.map(|x| DebugPathNode {
-										x: x.0.x,
-										y: x.0.y as i32,
-										z: x.0.z,
-										walked_distance: x.1 as f32,
-										cost_malus: 0.0,
-										closed: false,
-										node_type: 0,
-										f: 0.0,
-									})
-									.collect(),
-								closed_set: closed
-									.iter()
-									.map(|x| DebugPathNode {
-										x: x.0.x,
-										y: x.0.y as i32,
-										z: x.0.z,
-										walked_distance: x.1 as f32,
-										cost_malus: 0.0,
-										closed: true,
-										node_type: 0,
-										f: 0.0,
-									})
-									.collect(),
-								max_node_distance: 0.0,
-							}
-						};
-						// END Update debug data
-
-						let speed = 0.075;
-
-						return (
-							EntityPosition {
-								x: (last_node.x - starting_point.x) as f64 * speed,
-								y: if last_node.y > starting_point.y { 1.0 } else { 0.0 },
-								z: (last_node.z - starting_point.z) as f64 * speed,
-								yaw: 0.0,
-								pitch: 0.0,
-							},
-							vec![EntityTickOutcome::UpdateDebugDataPathfinding(Some(debug_pathfinding_data))],
-						);
+						return nodes.into_iter().map(|x| x.0).collect();
 					}
 
 					let (next_node, next_cost, next_parent) = closed.iter().find(|(node, _, _)| *node == current_parent).unwrap();
-					last_node = current_node;
 					current_node = *next_node;
 					current_cost = *next_cost;
 					current_parent = *next_parent;
@@ -707,126 +766,30 @@ pub trait CommonEntityTrait {
 			closed.push((node, cost, parent));
 
 			let neighbours = [
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y + 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y + 1,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y + 1,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y + 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y + 1,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y + 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y + 1,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y + 1,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y - 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y - 1,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x - 1,
-					y: node.y - 1,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y - 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x,
-					y: node.y - 1,
-					z: node.z + 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y - 1,
-					z: node.z - 1,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y - 1,
-					z: node.z,
-				},
-				BlockPosition {
-					x: node.x + 1,
-					y: node.y - 1,
-					z: node.z + 1,
-				},
+				BlockPosition { x: node.x - 1, y: node.y, z: node.z - 1 },
+				BlockPosition { x: node.x - 1, y: node.y, z: node.z },
+				BlockPosition { x: node.x - 1, y: node.y, z: node.z + 1 },
+				BlockPosition { x: node.x, y: node.y, z: node.z - 1 },
+				BlockPosition { x: node.x, y: node.y, z: node.z + 1 },
+				BlockPosition { x: node.x + 1, y: node.y, z: node.z - 1 },
+				BlockPosition { x: node.x + 1, y: node.y, z: node.z },
+				BlockPosition { x: node.x + 1, y: node.y, z: node.z + 1 },
+				BlockPosition { x: node.x - 1, y: node.y + 1, z: node.z - 1 },
+				BlockPosition { x: node.x - 1, y: node.y + 1, z: node.z },
+				BlockPosition { x: node.x - 1, y: node.y + 1, z: node.z + 1 },
+				BlockPosition { x: node.x, y: node.y + 1, z: node.z - 1 },
+				BlockPosition { x: node.x, y: node.y + 1, z: node.z + 1 },
+				BlockPosition { x: node.x + 1, y: node.y + 1, z: node.z - 1 },
+				BlockPosition { x: node.x + 1, y: node.y + 1, z: node.z },
+				BlockPosition { x: node.x + 1, y: node.y + 1, z: node.z + 1 },
+				BlockPosition { x: node.x - 1, y: node.y - 1, z: node.z - 1 },
+				BlockPosition { x: node.x - 1, y: node.y - 1, z: node.z },
+				BlockPosition { x: node.x - 1, y: node.y - 1, z: node.z + 1 },
+				BlockPosition { x: node.x, y: node.y - 1, z: node.z - 1 },
+				BlockPosition { x: node.x, y: node.y - 1, z: node.z + 1 },
+				BlockPosition { x: node.x + 1, y: node.y - 1, z: node.z - 1 },
+				BlockPosition { x: node.x + 1, y: node.y - 1, z: node.z },
+				BlockPosition { x: node.x + 1, y: node.y - 1, z: node.z + 1 },
 			];
 
 			for neighbour in neighbours {
@@ -836,10 +799,7 @@ pub trait CommonEntityTrait {
 					continue;
 				}
 
-				let neighbour_block_floor = dimension.get_block(BlockPosition {
-					y: neighbour.y - 1,
-					..neighbour
-				});
+				let neighbour_block_floor = dimension.get_block(BlockPosition { y: neighbour.y - 1, ..neighbour });
 
 				let Ok(neighbour_block_floor) = neighbour_block_floor else {
 					continue;
@@ -873,11 +833,8 @@ pub trait CommonEntityTrait {
 			}
 		}
 
-		//println!("didnt find way to goal, aborting");
-
-		return (EntityPosition::default(), vec![EntityTickOutcome::UpdateDebugDataPathfinding(None)]);
+		return Vec::new();
 	}
-
 
 	fn get_pathfinding_penalties(&self) -> Vec<(&'static str, i8)> {
 		return vec![
@@ -927,16 +884,75 @@ pub trait CommonEntityTrait {
 		};
 	}
 
-	fn damage(&mut self, damage: f32, _packet_sender: &PacketSender, _players: &[Player]) {
+	fn damage(&mut self, damage: f32, packet_sender: &PacketSender, players: &[Player]) {
 		if self.is_mob() {
-			self.get_mob_data_mut().health -= damage;
+			let entity_id = self.get_common_entity_data().entity_id;
+			let mob_data = self.get_mob_data_mut();
+
+			mob_data.health -= damage;
+			mob_data.hurt_time = 10;
+			mob_data.hurt_by_timestamp = mob_data.alive_for_ticks;
+
+			let entity_metadata_packet = crate::packets::clientbound::play::SetEntityMetadata {
+				entity_id,
+				metadata: vec![crate::packets::clientbound::play::EntityMetadata {
+					index: 9,
+					value: crate::packets::clientbound::play::EntityMetadataValue::Float(mob_data.health),
+				}],
+			};
+
+			let hurt_animation_packet =
+				crate::packets::clientbound::play::HurtAnimation { entity_id: self.get_common_entity_data().entity_id, yaw: 0.0 };
+			//TODO: should only send to players in same dimension
+			packet_sender.send_packet_to_everyone(players, crate::packets::clientbound::play::HurtAnimation::PACKET_ID, hurt_animation_packet);
+			packet_sender.send_packet_to_everyone(
+				players,
+				crate::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
+				entity_metadata_packet,
+			);
 		}
 	}
 
 	fn is_in_liquid(&self, dimension: &Dimension) -> bool {
-		//need to use self.get_common_entity_data_cloned() because Player doesnt implement self.get_common_entity_data()
-		let block_at_pos = dimension.get_block(self.get_common_entity_data_cloned().position.into()).unwrap_or_default();
+		let block_at_pos = dimension.get_block(self.get_block_position()).unwrap_or_default();
 		return data::blocks::get_type_from_block_state_id(block_at_pos) == basic_types::blocks::Type::Liquid;
+	}
+
+	fn is_in_fall_damage_resetting_block(&self, dimension: &Dimension) -> bool {
+		let block_at_pos = dimension.get_block(self.get_block_position()).unwrap_or_default();
+		let block_name_at_pos = data::blocks::get_block_name_from_block_state_id(block_at_pos);
+		if self.is_in_liquid(dimension) {
+			return true;
+		}
+		//this is too performance costly due to the data::tags::get_block() call
+		//let is_in_fall_damage_resetting = data::tags::get_block().get("fall_damage_resetting").unwrap().contains(&block_name_at_pos);
+		let is_in_fall_damage_resetting = [
+			"minecraft:cave_vines",
+			"minecraft:cave_vines_plant",
+			"minecraft:cobweb",
+			"minecraft:ladder",
+			"minecraft:scaffolding",
+			"minecraft:sweet_berry_bush",
+			"minecraft:twisting_vines",
+			"minecraft:twisting_vines_plant",
+			"minecraft:vine",
+			"minecraft:weeping_vines",
+			"minecraft:weeping_vines_plant",
+		]
+		.contains(&block_name_at_pos);
+
+		if is_in_fall_damage_resetting {
+			return true;
+		}
+
+		return false;
+	}
+
+	fn get_block_position(&self) -> BlockPosition {
+		let position = self.get_common_entity_data().position;
+		let x = if position.x < 0.0 { position.x as i32 - 1 } else { position.x as i32 };
+		let z = if position.z < 0.0 { position.z as i32 - 1 } else { position.z as i32 };
+		return BlockPosition { x, y: self.get_common_entity_data().position.y as i16, z };
 	}
 
 	//returns true if feeding was successfull, to signal to caller that players inventory needs updating
@@ -983,6 +999,24 @@ pub trait CommonEntityTrait {
 	) {
 		return;
 	}
+
+	fn can_see_player(&self, player: &Player, dimension: &Dimension, block_states: &HashMap<String, basic_types::blocks::Block>) -> bool {
+		let starting_point =
+			EntityPosition { y: self.get_common_entity_data().position.y + self.get_eye_height(), ..self.get_common_entity_data().position };
+		let target_point = EntityPosition {
+			y: player.get_common_entity_data().position.y + player.get_eye_height(),
+			..player.get_common_entity_data().position
+		};
+
+		return starting_point
+			.calculate_line_positions_to(target_point)
+			.into_iter()
+			.find(|x| {
+				block::get_collision_shape(dimension.get_block(BlockPosition::from(*x)).unwrap_or_default(), BlockPosition::from(*x), block_states)
+					.collides_with(&CollisionShape::new_from_cuboid(Cuboid { x1: -0.1, y1: -0.1, z1: -0.1, x2: 0.1, y2: 0.1, z2: 0.1 }, *x))
+			})
+			.is_none();
+	}
 }
 
 #[cfg(test)]
@@ -993,31 +1027,16 @@ mod tests {
 
 		#[test]
 		fn default_chunk_towards_pos_x() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
 				panic!("");
 			};
 			let dimension = Dimension::new("oxide:test");
-			let goal = EntityPosition {
-				x: 10.0,
-				y: 16.0,
-				z: 0.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: 10.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1026,31 +1045,16 @@ mod tests {
 
 		#[test]
 		fn default_chunk_towards_neg_x() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
 				panic!("");
 			};
 			let dimension = Dimension::new("oxide:test");
-			let goal = EntityPosition {
-				x: -10.0,
-				y: 16.0,
-				z: 0.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: -10.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1059,31 +1063,16 @@ mod tests {
 
 		#[test]
 		fn default_chunk_towards_pos_z() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
 				panic!("");
 			};
 			let dimension = Dimension::new("oxide:test");
-			let goal = EntityPosition {
-				x: 0.0,
-				y: 16.0,
-				z: 10.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: 0.0, y: 16.0, z: 10.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1092,31 +1081,16 @@ mod tests {
 
 		#[test]
 		fn default_chunk_towards_neg_z() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
 				panic!("");
 			};
 			let dimension = Dimension::new("oxide:test");
-			let goal = EntityPosition {
-				x: 0.0,
-				y: 16.0,
-				z: -10.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: 0.0, y: 16.0, z: -10.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1124,31 +1098,16 @@ mod tests {
 		}
 		#[test]
 		fn default_chunk_towards_pos_x_and_z() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
 				panic!("");
 			};
 			let dimension = Dimension::new("oxide:test");
-			let goal = EntityPosition {
-				x: 10.0,
-				y: 16.0,
-				z: 10.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: 10.0, y: 16.0, z: 10.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1158,18 +1117,9 @@ mod tests {
 
 		#[test]
 		fn obstacle_towards_pos_x() {
-			let crate::Entity::Creeper(creeper) = entity::new(
+			let crate::Entity::Creeper(mut creeper) = entity::new(
 				"minecraft:creeper",
-				CommonEntity {
-					position: EntityPosition {
-						x: 0.0,
-						y: 16.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
-					..Default::default()
-				},
+				CommonEntity { position: EntityPosition { x: 0.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, ..Default::default() },
 				NbtListTag::default(),
 			)
 			.unwrap() else {
@@ -1177,24 +1127,9 @@ mod tests {
 			};
 
 			let mut dimension = Dimension::new("oxide:test");
-			dimension
-				.overwrite_block(
-					BlockPosition {
-						x: 1,
-						y: 16,
-						z: 0,
-					},
-					1,
-				)
-				.unwrap();
+			dimension.overwrite_block(BlockPosition { x: 1, y: 16, z: 0 }, 1).unwrap();
 
-			let goal = EntityPosition {
-				x: 10.0,
-				y: 16.0,
-				z: 0.0,
-				yaw: 0.0,
-				pitch: 0.0,
-			};
+			let goal = EntityPosition { x: 10.0, y: 16.0, z: 0.0, yaw: 0.0, pitch: 0.0 };
 
 			let res = creeper.ai_move_towards_goal(goal, &dimension, &data::blocks::get_blocks());
 			println!("{res:?}");
@@ -1224,15 +1159,7 @@ mod tests {
 			let mut dimension = Dimension::new("oxide:test");
 			for block in OBSTACLE_COURSE_BLOCKS {
 				dimension.overwrite_block(block, 1).unwrap();
-				dimension
-					.overwrite_block(
-						BlockPosition {
-							y: block.y + 1,
-							..block
-						},
-						1,
-					)
-					.unwrap();
+				dimension.overwrite_block(BlockPosition { y: block.y + 1, ..block }, 1).unwrap();
 			}
 
 			let goal = EntityPosition {
@@ -1257,16 +1184,8 @@ mod tests {
 			assert!(reached_goal);
 		}
 
-		const OBSTACLE_COURSE_START: BlockPosition = BlockPosition {
-			x: 0,
-			y: 16,
-			z: 0,
-		};
-		const OBSTACLE_COURSE_GOAL: BlockPosition = BlockPosition {
-			x: -9,
-			y: 16,
-			z: -11,
-		};
+		const OBSTACLE_COURSE_START: BlockPosition = BlockPosition { x: 0, y: 16, z: 0 };
+		const OBSTACLE_COURSE_GOAL: BlockPosition = BlockPosition { x: -9, y: 16, z: -11 };
 		#[rustfmt::skip]
 		const OBSTACLE_COURSE_BLOCKS: [BlockPosition; 216] = [
       BlockPosition {x: -6, y: 16, z: -17},

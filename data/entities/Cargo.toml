@@ -1,7 +1,7 @@
 [package]
-  name = "entities"
-  version = "0.9.0"
-  edition = "2024"
-  description = ""
+name = "entities"
+version = "0.10.0"
+edition = "2024"
+description = ""
 
-  [dependencies]
+[dependencies]

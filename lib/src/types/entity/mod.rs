@@ -18,6 +18,7 @@ use crate::packets::clientbound::play::EntityMetadata;
 use crate::types::*;
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Entity {
 	Armadillo(Armadillo),
 	Arrow(Arrow),
@@ -31,6 +32,7 @@ pub enum Entity {
 	EndCrystal(EndCrystal),
 	EnderDragon(EnderDragon),
 	Enderman(Enderman),
+	EyeOfEnder(EyeOfEnder),
 	Horse(Horse),
 	Item(ItemEntity),
 	Parrot(Parrot),
@@ -51,7 +53,6 @@ pub enum EntityTickOutcome {
 	RemoveOthers(Vec<i32>),
 	Updated,
 	DamageSelf(f32),
-	SummonEntity(Box<Entity>),
 	DoneBreeding(i32, i32),
 	ReplaceBlock(BlockPosition, u16),
 	UseNetherPortal(String), //target dimension
@@ -62,13 +63,14 @@ pub enum EntityTickOutcome {
 	DealDamage(i32, f32), //target entity id, damage to deal
 	UpdateDebugDataPathfinding(Option<DebugEntityPath>),
 	GetPickedUpByPlayer(Slot, i32, u128), //slot, entity_id of picked up entity, player uuid
+	EnderDragonKilled,
 }
 
 impl Entity {
 	pub fn to_nbt(&self) -> NbtListTag {
 		let common_data = self.get_common_entity_data();
 		let default_tags = vec![
-			NbtTag::String("id".to_string(), data::entities::get_name_from_id(self.get_type())),
+			NbtTag::String("id".to_string(), data::entities::get_name_from_id(self.get_type()).to_string()),
 			NbtTag::List(
 				"Pos".to_string(),
 				vec![
@@ -143,6 +145,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_common_entity_data(),
 			Entity::Spider(x) => x.get_common_entity_data(),
 			Entity::ZombifiedPiglin(x) => x.get_common_entity_data(),
+			Entity::EyeOfEnder(x) => x.get_common_entity_data(),
 		};
 	}
 
@@ -171,6 +174,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_common_entity_data_mut(),
 			Entity::Spider(x) => x.get_common_entity_data_mut(),
 			Entity::ZombifiedPiglin(x) => x.get_common_entity_data_mut(),
+			Entity::EyeOfEnder(x) => x.get_common_entity_data_mut(),
 		};
 	}
 
@@ -199,6 +203,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_mob_data(),
 			Entity::Spider(x) => x.get_mob_data(),
 			Entity::ZombifiedPiglin(x) => x.get_mob_data(),
+			Entity::EyeOfEnder(x) => x.get_mob_data(),
 		};
 	}
 
@@ -227,6 +232,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_mob_data_mut(),
 			Entity::Spider(x) => x.get_mob_data_mut(),
 			Entity::ZombifiedPiglin(x) => x.get_mob_data_mut(),
+			Entity::EyeOfEnder(x) => x.get_mob_data_mut(),
 		};
 	}
 
@@ -255,10 +261,11 @@ impl Entity {
 			Entity::Enderman(x) => x.get_type(),
 			Entity::Spider(x) => x.get_type(),
 			Entity::ZombifiedPiglin(x) => x.get_type(),
+			Entity::EyeOfEnder(x) => x.get_type(),
 		};
 	}
 
-	pub fn get_type_string(&self) -> String {
+	pub fn get_type_string(&self) -> &'static str {
 		return match self {
 			Entity::Armadillo(x) => x.get_type_string(),
 			Entity::Cat(x) => x.get_type_string(),
@@ -283,6 +290,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_type_string(),
 			Entity::Spider(x) => x.get_type_string(),
 			Entity::ZombifiedPiglin(x) => x.get_type_string(),
+			Entity::EyeOfEnder(x) => x.get_type_string(),
 		};
 	}
 
@@ -311,6 +319,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_mob_type(),
 			Entity::Spider(x) => x.get_mob_type(),
 			Entity::ZombifiedPiglin(x) => x.get_mob_type(),
+			Entity::EyeOfEnder(x) => x.get_mob_type(),
 		};
 	}
 
@@ -339,6 +348,36 @@ impl Entity {
 			Entity::Enderman(x) => x.to_nbt_extras(),
 			Entity::Spider(x) => x.to_nbt_extras(),
 			Entity::ZombifiedPiglin(x) => x.to_nbt_extras(),
+			Entity::EyeOfEnder(x) => x.to_nbt_extras(),
+		};
+	}
+
+	pub fn is_in_liquid(&self, dimension: &Dimension) -> bool {
+		return match self {
+			Entity::Armadillo(x) => x.is_in_liquid(dimension),
+			Entity::Cat(x) => x.is_in_liquid(dimension),
+			Entity::ChestMinecart(x) => x.is_in_liquid(dimension),
+			Entity::Chicken(x) => x.is_in_liquid(dimension),
+			Entity::Cow(x) => x.is_in_liquid(dimension),
+			Entity::Creeper(x) => x.is_in_liquid(dimension),
+			Entity::Donkey(x) => x.is_in_liquid(dimension),
+			Entity::Horse(x) => x.is_in_liquid(dimension),
+			Entity::Item(x) => x.is_in_liquid(dimension),
+			Entity::Parrot(x) => x.is_in_liquid(dimension),
+			Entity::Pig(x) => x.is_in_liquid(dimension),
+			Entity::Rabbit(x) => x.is_in_liquid(dimension),
+			Entity::Sheep(x) => x.is_in_liquid(dimension),
+			Entity::Player(x) => x.is_in_liquid(dimension),
+			Entity::EnderDragon(x) => x.is_in_liquid(dimension),
+			Entity::EndCrystal(x) => x.is_in_liquid(dimension),
+			Entity::Zombie(x) => x.is_in_liquid(dimension),
+			Entity::Skeleton(x) => x.is_in_liquid(dimension),
+			Entity::Arrow(x) => x.is_in_liquid(dimension),
+			Entity::Blaze(x) => x.is_in_liquid(dimension),
+			Entity::Enderman(x) => x.is_in_liquid(dimension),
+			Entity::Spider(x) => x.is_in_liquid(dimension),
+			Entity::ZombifiedPiglin(x) => x.is_in_liquid(dimension),
+			Entity::EyeOfEnder(x) => x.is_in_liquid(dimension),
 		};
 	}
 
@@ -397,6 +436,7 @@ impl Entity {
 			Entity::ZombifiedPiglin(x) => {
 				x.interact(held_item, dim, players_clone, players, player_uuid, packet_sndr, entity_id_mgr, block_states)
 			}
+			Entity::EyeOfEnder(x) => x.interact(held_item, dim, players_clone, players, player_uuid, packet_sndr, entity_id_mgr, block_states),
 		};
 	}
 
@@ -441,6 +481,7 @@ impl Entity {
 			Entity::Enderman(x) => x.is_mob(),
 			Entity::Spider(x) => x.is_mob(),
 			Entity::ZombifiedPiglin(x) => x.is_mob(),
+			Entity::EyeOfEnder(x) => x.is_mob(),
 		};
 	}
 
@@ -469,6 +510,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_metadata(),
 			Entity::Spider(x) => x.get_metadata(),
 			Entity::ZombifiedPiglin(x) => x.get_metadata(),
+			Entity::EyeOfEnder(x) => x.get_metadata(),
 		};
 	}
 
@@ -497,6 +539,7 @@ impl Entity {
 			Entity::Enderman(x) => x.get_hitbox(),
 			Entity::Spider(x) => x.get_hitbox(),
 			Entity::ZombifiedPiglin(x) => x.get_hitbox(),
+			Entity::EyeOfEnder(x) => x.get_hitbox(),
 		};
 	}
 
@@ -532,6 +575,7 @@ impl Entity {
 			Entity::Enderman(x) => x.tick(dimension, players, packet_sender, entity_id_manager, block_state_data),
 			Entity::Spider(x) => x.tick(dimension, players, packet_sender, entity_id_manager, block_state_data),
 			Entity::ZombifiedPiglin(x) => x.tick(dimension, players, packet_sender, entity_id_manager, block_state_data),
+			Entity::EyeOfEnder(x) => x.tick(dimension, players, packet_sender, entity_id_manager, block_state_data),
 		};
 	}
 	pub fn damage(&mut self, damage: f32, packet_sender: &PacketSender, players: &[Player]) {
@@ -559,6 +603,7 @@ impl Entity {
 			Entity::Enderman(x) => x.damage(damage, packet_sender, players),
 			Entity::Spider(x) => x.damage(damage, packet_sender, players),
 			Entity::ZombifiedPiglin(x) => x.damage(damage, packet_sender, players),
+			Entity::EyeOfEnder(x) => x.damage(damage, packet_sender, players),
 		};
 	}
 
@@ -587,6 +632,7 @@ impl Entity {
 			Entity::Enderman(x) => x.feed(held_item, packet_sender, players_clone, dimension_name),
 			Entity::Spider(x) => x.feed(held_item, packet_sender, players_clone, dimension_name),
 			Entity::ZombifiedPiglin(x) => x.feed(held_item, packet_sender, players_clone, dimension_name),
+			Entity::EyeOfEnder(x) => x.feed(held_item, packet_sender, players_clone, dimension_name),
 		};
 	}
 
@@ -630,6 +676,7 @@ impl Entity {
 			Entity::Enderman(x) => x.resend_metadata_to_players(players_clone, packet_sender, dimension_name),
 			Entity::Spider(x) => x.resend_metadata_to_players(players_clone, packet_sender, dimension_name),
 			Entity::ZombifiedPiglin(x) => x.resend_metadata_to_players(players_clone, packet_sender, dimension_name),
+			Entity::EyeOfEnder(x) => x.resend_metadata_to_players(players_clone, packet_sender, dimension_name),
 		};
 	}
 
@@ -666,6 +713,7 @@ impl Entity {
 			Entity::Enderman(x) => x.change_dimension(new_dimension_name, players_clone, dimension, packet_sender, position, block_states),
 			Entity::Spider(x) => x.change_dimension(new_dimension_name, players_clone, dimension, packet_sender, position, block_states),
 			Entity::ZombifiedPiglin(x) => x.change_dimension(new_dimension_name, players_clone, dimension, packet_sender, position, block_states),
+			Entity::EyeOfEnder(x) => x.change_dimension(new_dimension_name, players_clone, dimension, packet_sender, position, block_states),
 		};
 	}
 
@@ -699,6 +747,7 @@ impl Entity {
 			Entity::Enderman(x) => x.collides_with_blocks_at(dimension, entity_position_to_check, block_states),
 			Entity::Spider(x) => x.collides_with_blocks_at(dimension, entity_position_to_check, block_states),
 			Entity::ZombifiedPiglin(x) => x.collides_with_blocks_at(dimension, entity_position_to_check, block_states),
+			Entity::EyeOfEnder(x) => x.collides_with_blocks_at(dimension, entity_position_to_check, block_states),
 		};
 	}
 
@@ -732,6 +781,7 @@ impl Entity {
 			Entity::Enderman(x) => x.is_on_ground_at(dimension, entity_position_to_check, block_states),
 			Entity::Spider(x) => x.is_on_ground_at(dimension, entity_position_to_check, block_states),
 			Entity::ZombifiedPiglin(x) => x.is_on_ground_at(dimension, entity_position_to_check, block_states),
+			Entity::EyeOfEnder(x) => x.is_on_ground_at(dimension, entity_position_to_check, block_states),
 		};
 	}
 }
@@ -761,19 +811,13 @@ pub fn new(entity_type: &str, common_data: CommonEntity, extra_nbt: NbtListTag) 
 		"minecraft:enderman" => Some(Entity::Enderman(Enderman::new(common_data, extra_nbt))),
 		"minecraft:spider" => Some(Entity::Spider(Spider::new(common_data, extra_nbt))),
 		"minecraft:zombified_piglin" => Some(Entity::ZombifiedPiglin(ZombifiedPiglin::new(common_data, extra_nbt))),
+		"minecraft:eye_of_ender" => Some(Entity::EyeOfEnder(EyeOfEnder::new(common_data, extra_nbt))),
 		_ => None,
 	};
 
 	if let Some(mut new_entity) = new_entity {
 		let (height, width) = new_entity.get_hitbox();
-		let cuboid = Cuboid {
-			x1: -(width / 2.0),
-			y1: 0.0,
-			z1: -(width / 2.0),
-			x2: width / 2.0,
-			y2: height,
-			z2: width / 2.0,
-		};
+		let cuboid = Cuboid { x1: -(width / 2.0), y1: 0.0, z1: -(width / 2.0), x2: width / 2.0, y2: height, z2: width / 2.0 };
 
 		new_entity.get_common_entity_data_mut().collision_shape =
 			CollisionShape::new_from_cuboid(cuboid, new_entity.get_common_entity_data().position);
@@ -792,13 +836,8 @@ pub fn create_and_spawn_entity_from_egg(
 	packet_sender: &PacketSender,
 ) {
 	let entity_type = spawn_egg_name.replace("_spawn_egg", "");
-	let entity_position = EntityPosition {
-		x: position.x as f64 + 0.5,
-		y: position.y as f64,
-		z: position.z as f64 + 0.5,
-		yaw: 0.0,
-		pitch: 0.0,
-	};
+	let entity_position =
+		EntityPosition { x: position.x as f64 + 0.5, y: position.y as f64, z: position.z as f64 + 0.5, yaw: 0.0, pitch: 0.0 };
 	create_and_spawn_entity(&entity_type, entity_id, entity_position, dimension, players, packet_sender);
 }
 

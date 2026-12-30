@@ -22,7 +22,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 		&peer_addr,
 		lib::packets::clientbound::play::Login::PACKET_ID,
 		lib::packets::clientbound::play::Login {
-			entity_id: new_player.entity_id,
+			entity_id: new_player.get_common_entity_data().entity_id,
 			is_hardcore: false,
 			dimension_names: vec!["minecraft:overworld".to_string(), "minecraft:the_nether".to_string(), "minecraft:the_end".to_string()],
 			max_players: 9,
@@ -71,55 +71,89 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 	game.packet_sender.send_packet_to_player(
 		&peer_addr,
 		lib::packets::clientbound::play::GameEvent::PACKET_ID,
-		lib::packets::clientbound::play::GameEvent {
-			event: 13,
-			value: 0.0,
-		},
+		lib::packets::clientbound::play::GameEvent { event: 13, value: 0.0 },
 	);
 
 	game.packet_sender.send_packet_to_player(
 		&peer_addr,
 		lib::packets::clientbound::play::EntityEvent::PACKET_ID,
 		lib::packets::clientbound::play::EntityEvent {
-			entity_id: new_player.entity_id,
+			entity_id: new_player.get_common_entity_data().entity_id,
 			entity_status: permissions::calculate_level_for_protocol(new_player.permission),
 		},
 	);
 
 	new_player.send_health_and_food_to_client(&game.packet_sender);
+	new_player.send_container_content_data(&game.packet_sender, 0, new_player.get_inventory().clone(), Slot::default());
+	new_player.send_armor_points(&game.packet_sender);
+
+	game.packet_sender.send_packet_to_everyone(
+		&players,
+		lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+		lib::packets::clientbound::play::SystemChatMessage {
+			content: NbtTag::Root(vec![
+				NbtTag::String("type".to_string(), "text".to_string()),
+				NbtTag::String("text".to_string(), format!("{} joined the game", new_player.display_name)),
+			]),
+			overlay: false,
+		},
+	);
 
 	game.packet_sender.send_packet_to_player(
 		&peer_addr,
-		lib::packets::clientbound::play::SetContainerContent::PACKET_ID,
-		lib::packets::clientbound::play::SetContainerContent {
-			window_id: 0,
-			state_id: 1,
-			slot_data: new_player.get_inventory().clone(),
-			carried_item: None,
+		lib::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+		lib::packets::clientbound::play::SystemChatMessage {
+			content: NbtTag::Root(vec![
+				NbtTag::String("type".to_string(), "text".to_string()),
+				NbtTag::String("text".to_string(), format!("{} joined the game", new_player.display_name)),
+			]),
+			overlay: false,
 		},
 	);
 
 	let current_chunk_coords = BlockPosition::from(new_player.get_position()).convert_to_coordinates_of_chunk();
 
+	game.packet_sender.send_packet_to_player(
+		&new_player.peer_socket_address,
+		lib::packets::clientbound::play::SetCenterChunk::PACKET_ID,
+		lib::packets::clientbound::play::SetCenterChunk { chunk_x: current_chunk_coords.x, chunk_z: current_chunk_coords.z },
+	);
+
 	let dimension = world.dimensions.get_mut(new_player.get_dimension()).unwrap();
-	let now = std::time::Instant::now();
 	for x in current_chunk_coords.x - lib::VIEW_DISTANCE as i32..=current_chunk_coords.x + lib::VIEW_DISTANCE as i32 {
 		for z in current_chunk_coords.z - lib::VIEW_DISTANCE as i32..=current_chunk_coords.z + lib::VIEW_DISTANCE as i32 {
 			new_player.send_chunk(dimension, x, z, &game.packet_sender).unwrap();
 		}
 	}
-	println!("send chunks: {:?}", std::time::Instant::now() - now);
 
 	game.packet_sender.send_packet_to_player(
 		&peer_addr,
 		lib::packets::clientbound::play::SetHeldItem::PACKET_ID,
-		lib::packets::clientbound::play::SetHeldItem {
-			slot: new_player.get_selected_slot(),
-		},
+		lib::packets::clientbound::play::SetHeldItem { slot: new_player.get_selected_slot() },
 	);
 
-	let new_player_uuid = new_player.uuid;
-	let new_player_entity_id = new_player.entity_id;
+	if world.dimensions.iter().any(|x| x.1.entities.iter().any(|x| x.get_type_string() == "minecraft:ender_dragon")) {
+		game.packet_sender.send_packet_to_player(
+			&peer_addr,
+			lib::packets::clientbound::play::BossBar::PACKET_ID,
+			lib::packets::clientbound::play::BossBar {
+				uuid: 0,
+				action: lib::packets::clientbound::play::BossBarAction::Add {
+					title: NbtTag::Root(vec![
+						NbtTag::String("type".to_string(), "text".to_string()),
+						NbtTag::String("text".to_string(), "AAAAAAH The Ender DRAGON!!!".to_string()),
+					]),
+					health: 1.0,
+					color: 5,
+					division: 1,
+					flags: 0b0000_0111,
+				},
+			},
+		);
+	}
+
+	let new_player_uuid = new_player.get_common_entity_data().uuid;
+	let new_player_entity_id = new_player.get_common_entity_data().entity_id;
 	let new_player_display_name = new_player.display_name.clone();
 	let new_player_x = new_player.get_position().x;
 	let new_player_y = new_player.get_position().y;
@@ -140,7 +174,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 				.iter()
 				.map(|y| {
 					(
-						y.uuid,
+						y.get_common_entity_data().uuid,
 						vec![
 							lib::packets::clientbound::play::PlayerAction::AddPlayer(y.display_name.clone(), vec![]),
 							lib::packets::clientbound::play::PlayerAction::InitializeChat(None),
@@ -183,7 +217,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 
 	//Spawn other already connected player entities for newly joined player
 	for player in players.iter() {
-		if player.uuid == new_player_uuid {
+		if player.get_common_entity_data().uuid == new_player_uuid {
 			continue;
 		}
 
@@ -195,8 +229,8 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&peer_addr,
 			lib::packets::clientbound::play::SpawnEntity::PACKET_ID,
 			lib::packets::clientbound::play::SpawnEntity {
-				entity_id: player.entity_id,
-				entity_uuid: player.uuid,
+				entity_id: player.get_common_entity_data().entity_id,
+				entity_uuid: player.get_common_entity_data().uuid,
 				entity_type: data::entities::get_id_from_name("minecraft:player"),
 				x: player.get_position().x,
 				y: player.get_position().y,
@@ -215,7 +249,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&peer_addr,
 			lib::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
 			lib::packets::clientbound::play::SetEntityMetadata {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				metadata: new_player_entity_metadata.clone(),
 			},
 		);
@@ -224,14 +258,14 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&peer_addr,
 			lib::packets::clientbound::play::SetEquipment::PACKET_ID,
 			lib::packets::clientbound::play::SetEquipment {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				equipment: vec![
-					(0, player.get_inventory()[(player.get_selected_slot() + 36) as usize].clone()),
-					(1, player.get_inventory()[45].clone()),
-					(2, player.get_inventory()[8].clone()),
-					(3, player.get_inventory()[7].clone()),
-					(4, player.get_inventory()[6].clone()),
-					(5, player.get_inventory()[5].clone()),
+					(0, player.get_inventory()[(player.get_selected_slot() + 36) as usize].clone().into()),
+					(1, player.get_inventory()[45].clone().into()),
+					(2, player.get_inventory()[8].clone().into()),
+					(3, player.get_inventory()[7].clone().into()),
+					(4, player.get_inventory()[6].clone().into()),
+					(5, player.get_inventory()[5].clone().into()),
 				],
 			},
 		);
@@ -240,7 +274,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&peer_addr,
 			lib::packets::clientbound::play::UpdateEntityRotation::PACKET_ID,
 			lib::packets::clientbound::play::UpdateEntityRotation {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				on_ground: player.is_on_ground(world.dimensions.get(player.get_dimension()).unwrap(), &game.block_state_data),
 				yaw: player.get_yaw_u8(),
 				pitch: player.get_pitch_u8(),
@@ -250,7 +284,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&peer_addr,
 			lib::packets::clientbound::play::SetHeadRotation::PACKET_ID,
 			lib::packets::clientbound::play::SetHeadRotation {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				head_yaw: player.get_yaw_u8(),
 			},
 		);
@@ -289,10 +323,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 		game.packet_sender.send_packet_to_player(
 			&player.peer_socket_address,
 			lib::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
-			lib::packets::clientbound::play::SetEntityMetadata {
-				entity_id: new_player_entity_id,
-				metadata: new_player_entity_metadata.clone(),
-			},
+			lib::packets::clientbound::play::SetEntityMetadata { entity_id: new_player_entity_id, metadata: new_player_entity_metadata.clone() },
 		);
 
 		game.packet_sender.send_packet_to_player(
@@ -301,12 +332,12 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			lib::packets::clientbound::play::SetEquipment {
 				entity_id: new_player_entity_id,
 				equipment: vec![
-					(0, new_player_inventory[(new_player_selected_slot + 36) as usize].clone()),
-					(1, new_player_inventory[45].clone()),
-					(2, new_player_inventory[8].clone()),
-					(3, new_player_inventory[7].clone()),
-					(4, new_player_inventory[6].clone()),
-					(5, new_player_inventory[5].clone()),
+					(0, new_player_inventory[(new_player_selected_slot + 36) as usize].clone().into()),
+					(1, new_player_inventory[45].clone().into()),
+					(2, new_player_inventory[8].clone().into()),
+					(3, new_player_inventory[7].clone().into()),
+					(4, new_player_inventory[6].clone().into()),
+					(5, new_player_inventory[5].clone().into()),
 				],
 			},
 		);
@@ -315,7 +346,7 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&player.peer_socket_address,
 			lib::packets::clientbound::play::UpdateEntityRotation::PACKET_ID,
 			lib::packets::clientbound::play::UpdateEntityRotation {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				on_ground: player.is_on_ground(world.dimensions.get(player.get_dimension()).unwrap(), &game.block_state_data),
 				yaw: player.get_yaw_u8(),
 				pitch: player.get_pitch_u8(),
@@ -325,12 +356,11 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 			&player.peer_socket_address,
 			lib::packets::clientbound::play::SetHeadRotation::PACKET_ID,
 			lib::packets::clientbound::play::SetHeadRotation {
-				entity_id: player.entity_id,
+				entity_id: player.get_common_entity_data().entity_id,
 				head_yaw: player.get_yaw_u8(),
 			},
 		);
 	}
-
 
 	for entity in &world.dimensions.get(&new_player_dimension).unwrap().entities {
 		game.packet_sender.send_packet_to_player(
@@ -370,5 +400,11 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 				NbtTag::Byte("italic".to_string(), 1),
 			]),
 		},
+	);
+
+	game.packet_sender.send_packet_to_everyone(
+		&players,
+		lib::packets::clientbound::play::UpdateTime::PACKET_ID,
+		lib::packets::clientbound::play::UpdateTime { world_age: world.world_age, time_of_day: world.time, time_of_day_increasing: true },
 	);
 }

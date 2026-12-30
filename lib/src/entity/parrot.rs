@@ -10,10 +10,7 @@ impl CommonEntityTrait for Parrot {
 	fn new(data: CommonEntity, extra_nbt: NbtListTag) -> Self {
 		let mob = CommonMob::from_nbt(extra_nbt);
 
-		return Self {
-			common: data,
-			mob,
-		};
+		return Self { common: data, mob };
 	}
 
 	fn to_nbt_extras(&self) -> Vec<NbtTag> {
@@ -59,6 +56,10 @@ impl CommonEntityTrait for Parrot {
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
 		return (0.9, 0.5);
+	}
+
+	fn get_eye_height(&self) -> f64 {
+		return 0.54;
 	}
 
 	fn get_mob_type(&self) -> MobType {

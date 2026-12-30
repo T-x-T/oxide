@@ -65,7 +65,6 @@ impl CommonEntityTrait for Creeper {
 			self.fuse -= 1;
 		}
 
-
 		if !self.is_manually_lit {
 			if are_players_nearby {
 				if !self.is_ignited {
@@ -97,7 +96,7 @@ impl CommonEntityTrait for Creeper {
 		if self.is_ignited {
 			return Vec::new();
 		}
-		if held_item.count > 0 && held_item.id == data::items::get_item_id_by_name("minecraft:flint_and_steel").unwrap() {
+		if !held_item.is_empty() && held_item.get_item_name() == "minecraft:flint_and_steel" {
 			self.fuse = STARTING_FUSE;
 			self.is_ignited = true;
 			self.is_manually_lit = true;
@@ -115,29 +114,14 @@ impl CommonEntityTrait for Creeper {
 		let mut output: Vec<EntityMetadata> = Vec::new();
 
 		if self.is_ignited {
-			output.push(EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Varint(1),
-			});
-			output.push(EntityMetadata {
-				index: 18,
-				value: EntityMetadataValue::Boolean(true),
-			});
+			output.push(EntityMetadata { index: 16, value: EntityMetadataValue::Varint(1) });
+			output.push(EntityMetadata { index: 18, value: EntityMetadataValue::Boolean(true) });
 		} else {
-			output.push(EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Varint(-1),
-			});
-			output.push(EntityMetadata {
-				index: 18,
-				value: EntityMetadataValue::Boolean(false),
-			});
+			output.push(EntityMetadata { index: 16, value: EntityMetadataValue::Varint(-1) });
+			output.push(EntityMetadata { index: 18, value: EntityMetadataValue::Boolean(false) });
 		}
 
-		output.push(EntityMetadata {
-			index: 17,
-			value: EntityMetadataValue::Boolean(self.is_powered),
-		});
+		output.push(EntityMetadata { index: 17, value: EntityMetadataValue::Boolean(self.is_powered) });
 
 		return output;
 	}
@@ -175,6 +159,10 @@ impl CommonEntityTrait for Creeper {
 		return (1.7, 0.6);
 	}
 
+	fn get_eye_height(&self) -> f64 {
+		return 1.445;
+	}
+
 	fn get_default_ai_behavior(&self) -> AiBehavior {
 		return AiBehavior::MoveTowardsPlayer;
 	}
@@ -207,14 +195,7 @@ impl Creeper {
 		for x in (creeper_position.x - 2)..creeper_position.x + 2 {
 			for y in (creeper_position.y - 2)..creeper_position.y + 2 {
 				for z in (creeper_position.z - 2)..creeper_position.z + 2 {
-					output.push(EntityTickOutcome::ReplaceBlock(
-						BlockPosition {
-							x,
-							y,
-							z,
-						},
-						0,
-					));
+					output.push(EntityTickOutcome::ReplaceBlock(BlockPosition { x, y, z }, 0));
 				}
 			}
 		}
@@ -229,7 +210,7 @@ impl Creeper {
 			.iter()
 			.filter(|x| x.get_gamemode() == Gamemode::Survival || x.get_gamemode() == Gamemode::Adventure)
 			.filter(|x| x.get_position().distance_to(self.get_common_entity_data().position) < 2.5)
-			.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.entity_id, 20.0)));
+			.for_each(|x| output.push(EntityTickOutcome::DealDamage(x.get_common_entity_data().entity_id, 20.0)));
 
 		packet_sender.send_packet_to_everyone_in_dimension(
 			players_clone,

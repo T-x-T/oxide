@@ -23,11 +23,7 @@ impl CommonEntityTrait for Chicken {
 		let mob = CommonMob::from_nbt(extra_nbt.clone());
 		let breedable_mob = BreedableMob::from_nbt(extra_nbt);
 
-		return Self {
-			common: data,
-			mob,
-			breedable_mob,
-		};
+		return Self { common: data, mob, breedable_mob };
 	}
 
 	fn to_nbt_extras(&self) -> Vec<NbtTag> {
@@ -50,36 +46,27 @@ impl CommonEntityTrait for Chicken {
 		let mut rng = rng();
 
 		if rng.random_ratio(1, 10_000) {
-			let egg_slot = Slot {
-				count: 1,
-				id: data::items::get_item_id_by_name("minecraft:egg").unwrap(),
-				components_to_add: Vec::new(),
-				components_to_remove: Vec::new(),
-			};
-
 			let item_entity = ItemEntity {
 				common: CommonEntity {
 					position: self.common.position,
-					velocity: EntityPosition {
-						x: 0.0,
-						y: 1.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
+					velocity: EntityPosition { x: 0.0, y: 1.0, z: 0.0, yaw: 0.0, pitch: 0.0 },
 					uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 					entity_id: entity_id_manager.get_new(),
+					collision_shape: CollisionShape::new_from_cuboid(
+						Cuboid { x1: -0.5, y1: 0.0, z1: -0.5, x2: 0.5, y2: 0.5, z2: 0.5 },
+						self.common.position,
+					),
 					..Default::default()
 				},
 				age: 0,
 				health: 5,
-				item: egg_slot,
+				item: Slot::new_from_name("minecraft:egg", 1).expect("minecraft:egg isnt an item anymore????"),
 				owner: 0,
 				pickup_delay: 0,
 				thrower: 0,
 			};
 
-			output.push(EntityTickOutcome::SummonEntity(Box::new(Entity::Item(item_entity))));
+			output.push(EntityTickOutcome::AddEntity(Box::new(Entity::Item(item_entity))));
 		}
 
 
@@ -93,15 +80,9 @@ impl CommonEntityTrait for Chicken {
 
 	fn get_metadata(&self) -> Vec<EntityMetadata> {
 		if self.breedable_mob.age < 0 {
-			vec![EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(true),
-			}]
+			vec![EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(true) }]
 		} else {
-			vec![EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(false),
-			}]
+			vec![EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(false) }]
 		}
 	}
 
@@ -136,6 +117,10 @@ impl CommonEntityTrait for Chicken {
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
 		return (0.7, 0.4);
+	}
+
+	fn get_eye_height(&self) -> f64 {
+		return 0.664;
 	}
 
 	fn get_mob_type(&self) -> MobType {

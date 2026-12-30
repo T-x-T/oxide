@@ -10,12 +10,7 @@ pub struct Lectern {
 
 impl CommonBlockEntity for Lectern {
 	fn new(position: BlockPosition) -> Self {
-		return Self {
-			position,
-			components: Vec::new(),
-			book: None,
-			page: None,
-		};
+		return Self { position, components: Vec::new(), book: None, page: None };
 	}
 
 	fn get_contained_items_mut(&mut self) -> &mut [Slot] {
@@ -35,8 +30,8 @@ impl From<Lectern> for Vec<NbtTag> {
 			output.push(NbtTag::TagCompound(
 				"Book".to_string(),
 				vec![
-					NbtTag::String("id".to_string(), data::items::get_item_name_by_id(book.id).unwrap().to_string()),
-					NbtTag::Int("count".to_string(), book.count),
+					NbtTag::String("id".to_string(), book.get_item_name().to_string()),
+					NbtTag::Int("count".to_string(), book.get_count() as i32),
 					NbtTag::TagCompound("components".to_string(), Vec::new()),
 				],
 			));
@@ -54,26 +49,14 @@ impl TryFrom<NbtListTag> for Lectern {
 		let x = value.get_child("x").unwrap().as_int();
 		let y = value.get_child("y").unwrap().as_int() as i16;
 		let z = value.get_child("z").unwrap().as_int();
-		let position = BlockPosition {
-			x,
-			y,
-			z,
-		};
+		let position = BlockPosition { x, y, z };
 
-		let book = value.get_child("Book").map(|x| Slot {
-			id: data::items::get_item_id_by_name(x.get_child("id").unwrap().as_string()).unwrap(),
-			count: x.get_child("count").unwrap().as_int(),
-			components_to_add: Vec::new(),
-			components_to_remove: Vec::new(),
-		});
+		let book = value
+			.get_child("Book")
+			.map(|x| Slot::new_from_name(x.get_child("id").unwrap().as_string(), x.get_child("count").unwrap().as_int() as u8).unwrap());
 
 		let page = value.get_child("Page").map(|x| x.as_int());
 
-		return Ok(Lectern {
-			position,
-			components: Vec::new(),
-			book,
-			page,
-		});
+		return Ok(Lectern { position, components: Vec::new(), book, page });
 	}
 }

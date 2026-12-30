@@ -44,11 +44,11 @@ pub enum PacketHandlerAction {
 	DisconnectPlayer(SocketAddr),
 	MovePlayer(SocketAddr, Option<(f64, f64, f64)>, Option<(f32, f32)>), //(x,y,z), (yaw,pitch)
 	ConfirmTeleportation(SocketAddr, i32),
-	SetCreativeModeSlot(SocketAddr, u8, Option<Slot>),
+	SetCreativeModeSlot(SocketAddr, u8, Slot),
 	SetSelectedSlot(SocketAddr, u8),
 	PickItemFromBlock(SocketAddr, BlockPosition, bool), //bool = include_data
 	SwingArm(SocketAddr, u8),
-	BreakBlock(SocketAddr, u8, BlockPosition, u8, i32), //status, location, face, sequence
+	PlayerAction(SocketAddr, u8, BlockPosition, u8, i32), //status, location, face, sequence
 	UseItemOn(SocketAddr, crate::packets::serverbound::play::UseItemOn),
 	SendChatMessage(SocketAddr, String, i64, i64), //Message, timestamp, salt
 	SendCommand(SocketAddr, String),
@@ -61,6 +61,7 @@ pub enum PacketHandlerAction {
 	UpdateGamemode(SocketAddr, crate::types::Gamemode),
 	Respawn(SocketAddr),
 	UseItem(SocketAddr, crate::packets::serverbound::play::UseItem),
+	PlayerCommand(SocketAddr, crate::packets::serverbound::play::PlayerCommand),
 }
 
 #[derive(Debug, Default)]
@@ -69,6 +70,10 @@ pub struct EntityIdManager(AtomicI32);
 impl EntityIdManager {
 	pub fn get_new(&self) -> i32 {
 		return self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+	}
+
+	pub fn advance_by(&self, count: i32) {
+		self.0.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
 	}
 }
 
@@ -88,7 +93,7 @@ impl PacketSender {
 				println!("failed to send packet to player {}", peer_addr);
 			};
 		} else {
-			println!("failed to get player_send_queue for {}", peer_addr);
+			//we dont care
 		}
 	}
 
@@ -103,7 +108,6 @@ impl PacketSender {
 					println!("failed to send packet to player {}", player.display_name);
 				}
 			} else {
-				println!("failed to get player_send_queue for {}", player.display_name);
 				continue;
 			}
 		}
@@ -120,7 +124,7 @@ impl PacketSender {
 					println!("failed to send packet to player {}", x.display_name);
 				}
 			} else {
-				println!("failed to get player_send_queue for {}", x.display_name);
+				//we dont care
 			}
 		});
 	}
@@ -138,4 +142,6 @@ pub enum TaskItem {
 	PlayerUseEndPortal(u128, String),
 	SendMessageToPlayer(u128, String),
 	SendDebugSubscriptionData(u128),
+	SendUpdateTimePacket,
+	EnderDragonKilled,
 }

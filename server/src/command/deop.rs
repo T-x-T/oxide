@@ -10,6 +10,7 @@ pub fn init(game: &mut Game) {
 			properties: ParserProperty::GameProfile,
 			next_arguments: Vec::new(),
 			optional: false,
+			is_literal: false,
 		}],
 	});
 }
@@ -39,7 +40,7 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 		return Ok(());
 	};
 	target_player.permission = Permission::Everyone;
-	lib::permissions::remove_permission_from_file(target_player.uuid);
+	lib::permissions::remove_permission_from_file(target_player.get_common_entity_data().uuid);
 	game.packet_sender.send_packet_to_player(
 		&target_player.peer_socket_address,
 		lib::packets::clientbound::play::Commands::PACKET_ID,

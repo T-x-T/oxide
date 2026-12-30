@@ -9,11 +9,7 @@ pub struct Dispenser {
 
 impl CommonBlockEntity for Dispenser {
 	fn new(position: BlockPosition) -> Self {
-		return Self {
-			position,
-			components: Vec::new(),
-			inventory: vec![Slot::default(); 9],
-		};
+		return Self { position, components: Vec::new(), inventory: vec![Slot::default(); 9] };
 	}
 
 	fn get_contained_items_mut(&mut self) -> &mut [Slot] {
@@ -38,28 +34,16 @@ impl TryFrom<NbtListTag> for Dispenser {
 		let x = value.get_child("x").unwrap().as_int();
 		let y = value.get_child("y").unwrap().as_int() as i16;
 		let z = value.get_child("z").unwrap().as_int();
-		let position = BlockPosition {
-			x,
-			y,
-			z,
-		};
+		let position = BlockPosition { x, y, z };
 
 		let mut inventory = vec![Slot::default(); 9];
 		if let Some(items) = value.get_child("Items") {
 			for entry in items.as_list() {
-				inventory[entry.get_child("Slot").unwrap().as_byte() as usize] = Slot {
-					id: data::items::get_item_id_by_name(entry.get_child("id").unwrap().as_string()).unwrap(),
-					count: entry.get_child("count").unwrap().as_int(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				};
+				inventory[entry.get_child("Slot").unwrap().as_byte() as usize] =
+					Slot::new_from_name(entry.get_child("id").unwrap().as_string(), entry.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 		}
 
-		return Ok(Dispenser {
-			position,
-			components: Vec::new(),
-			inventory,
-		});
+		return Ok(Dispenser { position, components: Vec::new(), inventory });
 	}
 }

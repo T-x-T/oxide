@@ -6,7 +6,7 @@ pub fn process(peer_addr: SocketAddr, parsed_packet: Interact, game: Arc<Game>, 
 	let players = game.players.lock().unwrap();
 	let world = game.world.lock().unwrap();
 
-	if players.iter().find(|x| x.entity_id == parsed_packet.entity_id).is_some() {
+	if players.iter().find(|x| x.get_common_entity_data().entity_id == parsed_packet.entity_id).is_some() {
 		target_is_player(parsed_packet, game.clone(), players, players_clone, peer_addr);
 	} else {
 		target_is_entity(parsed_packet, game.clone(), world, players, peer_addr, players_clone);
@@ -20,7 +20,7 @@ fn target_is_player(
 	players_clone: &[Player],
 	peer_addr: SocketAddr,
 ) {
-	let Some(target_player) = players.iter_mut().find(|x| x.entity_id == parsed_packet.entity_id) else {
+	let Some(target_player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == parsed_packet.entity_id) else {
 		return;
 	};
 	let Some(source_player) = players_clone.iter().find(|x| x.peer_socket_address == peer_addr) else {
@@ -31,7 +31,7 @@ fn target_is_player(
 
 	if parsed_packet.interact_type == 1 {
 		//attack
-		let damage = if held_item.is_some() { 10.0 } else { 1.0 };
+		let damage = if !held_item.is_empty() { get_attack_damage(held_item.get_item_name()) } else { 1 } as f32;
 		target_player.damage(damage, &game.packet_sender, players_clone);
 	}
 }
@@ -58,19 +58,29 @@ fn target_is_entity(
 
 	let held_item = player.get_held_item(true);
 
-	let Some(entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == parsed_packet.entity_id) else {
+	let Some(entity) = entities.iter_mut().find(|x| {
+		x.get_common_entity_data().entity_id == parsed_packet.entity_id
+			|| (x.get_type_string() == "minecraft:ender_dragon" //enderdragons have 8 additional entity IDs for their individual hitboxes
+				&& (x.get_common_entity_data().entity_id == parsed_packet.entity_id - 1
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 2
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 3
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 4
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 5
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 6
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 7
+			|| x.get_common_entity_data().entity_id == parsed_packet.entity_id - 8))
+	}) else {
 		dimension.entities = entities;
 		world.dimensions = dimensions;
 		return;
 	};
-	let entity_id = entity.get_common_entity_data().entity_id;
-
 
 	if parsed_packet.interact_type == 1 {
 		//Attack
-		let damage = if held_item.is_some() { 10.0 } else { 1.0 };
 
 		if entity.is_mob() {
+			let damage = if !held_item.is_empty() { get_attack_damage(held_item.get_item_name()) } else { 1 } as f32;
+
 			let mob_data = entity.get_mob_data_mut();
 
 			if mob_data.hurt_time > 0 {
@@ -79,22 +89,7 @@ fn target_is_entity(
 				return;
 			}
 
-			mob_data.health -= damage;
-			mob_data.hurt_time = 10;
-			mob_data.hurt_by_timestamp = mob_data.alive_for_ticks;
-
-			let entity_metadata_packet = lib::packets::clientbound::play::SetEntityMetadata {
-				entity_id,
-				metadata: vec![lib::packets::clientbound::play::EntityMetadata {
-					index: 9,
-					value: lib::packets::clientbound::play::EntityMetadataValue::Float(mob_data.health),
-				}],
-			};
-
-			let hurt_animation_packet = lib::packets::clientbound::play::HurtAnimation {
-				entity_id,
-				yaw: 0.0,
-			};
+			entity.damage(damage, &game.packet_sender, &players);
 
 			let entity_data = entity.get_common_entity_data_mut();
 			entity_data.velocity.y += 0.05;
@@ -106,44 +101,63 @@ fn target_is_entity(
 				CardinalDirection::South => entity_data.velocity.z += horizontal_velocity,
 				CardinalDirection::West => entity_data.velocity.x -= horizontal_velocity,
 			};
+		} else if entity.get_type_string() == "minecraft:end_crystal" {
+			let uuid = entity.get_common_entity_data().uuid;
+			let entity_id = entity.get_common_entity_data().entity_id;
+			let position = entity.get_common_entity_data().position;
+			entities.retain(|x| x.get_common_entity_data().uuid != uuid);
 
 			game.packet_sender.send_packet_to_everyone_in_dimension(
-				&players,
+				players_clone,
 				&dimension.name,
-				lib::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
-				entity_metadata_packet,
+				lib::packets::clientbound::play::RemoveEntities::PACKET_ID,
+				lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![entity_id] },
 			);
+
+			let explosion_packet = lib::packets::clientbound::play::Explosion {
+				x: position.x,
+				y: position.y,
+				z: position.z,
+				radius: 2.0,
+				block_count: 64,
+				player_delta_velocity: None,
+				particle_id: 23,
+				particle_data: (),
+				sound: 616,
+			};
+
+			players
+				.iter_mut()
+				.filter(|x| x.get_gamemode() == Gamemode::Survival || x.get_gamemode() == Gamemode::Adventure)
+				.filter(|x| x.get_position().distance_to(position) < 2.5)
+				.for_each(|x| x.damage(20.0, &game.packet_sender, players_clone));
+
 			game.packet_sender.send_packet_to_everyone_in_dimension(
-				&players,
+				players_clone,
 				&dimension.name,
-				lib::packets::clientbound::play::HurtAnimation::PACKET_ID,
-				hurt_animation_packet,
+				lib::packets::clientbound::play::Explosion::PACKET_ID,
+				explosion_packet,
 			);
 		}
 	} else if parsed_packet.interact_type == 0 {
 		//interact
-		if let Some(held_item) = player.get_held_item(true)
-			&& held_item.count > 0
-		{
+		let held_item = player.get_held_item(true);
+		if !held_item.is_empty() {
 			let success = entity.feed(held_item, &game.packet_sender, players_clone, &dimension.name);
 			if success {
 				let mut held_item = held_item.clone();
-				held_item.count -= 1;
+				held_item.subtract_count_mut(1).unwrap();
 				let player = players.iter_mut().find(|x| x.peer_socket_address == peer_addr).unwrap();
-				if held_item.count == 0 {
-					player.set_selected_inventory_slot(None, players_clone, &game.packet_sender);
-				} else {
-					player.set_selected_inventory_slot(Some(held_item), players_clone, &game.packet_sender);
-				}
+				player.set_selected_inventory_slot(held_item, players_clone, &game.packet_sender);
 			}
 		}
 
 		let res = entity.interact(
-			&held_item.cloned().unwrap_or_default(),
+			held_item,
 			dimension,
 			players_clone,
 			&mut players,
-			player.uuid,
+			player.get_common_entity_data().uuid,
 			&game.packet_sender,
 			&game.entity_id_manager,
 			&game.block_state_data,
@@ -175,4 +189,25 @@ fn target_is_entity(
 
 	dimension.entities = entities;
 	world.dimensions = dimensions;
+}
+
+//TODO: move to data::items at some point
+fn get_attack_damage(item: &str) -> u8 {
+	return match item {
+		"minecraft:wooden_sword" => 4,
+		"minecraft:stone_sword" => 5,
+		"minecraft:copper_sword" => 5,
+		"minecraft:iron_sword" => 5,
+		"minecraft:golden_sword" => 4,
+		"minecraft:diamond_sword" => 7,
+		"minecraft:netherite_sword" => 8,
+		"minecraft:wooden_axe" => 7,
+		"minecraft:stone_axe" => 9,
+		"minecraft:copper_axe" => 9,
+		"minecraft:iron_axe" => 9,
+		"minecraft:golden_axe" => 7,
+		"minecraft:diamond_axe" => 9,
+		"minecraft:netherite_axe" => 10,
+		_ => 1,
+	};
 }

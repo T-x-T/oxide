@@ -9,10 +9,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 	for (entity_id, outcome) in entity_tick_outcomes {
 		match outcome {
 			EntityTickOutcome::SelfDied => {
-				let entity_event_packet = lib::packets::clientbound::play::EntityEvent {
-					entity_id,
-					entity_status: 3,
-				};
+				let entity_event_packet = lib::packets::clientbound::play::EntityEvent { entity_id, entity_status: 3 };
 
 				game.packet_sender.send_packet_to_everyone_in_dimension(
 					players_clone,
@@ -26,7 +23,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				if entity_clone.is_mob() && entity_clone.get_mob_data().drop_items_upon_death {
 					let items_to_drop = loot_table::get_entity_drops(
 						&game.loot_tables,
-						&data::entities::get_name_from_id(entity_clone.get_type()),
+						data::entities::get_name_from_id(entity_clone.get_type()),
 						&Slot::default(),
 						&game.block_state_data,
 						None,
@@ -40,16 +37,14 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 							players_clone,
 							&game.packet_sender,
 							&game.entity_id_manager,
+							0,
 						);
 					}
 				}
 			}
 			//Currently unused, might not be needed after all?
 			EntityTickOutcome::KilledBy(entity_clone) => {
-				let entity_event_packet = lib::packets::clientbound::play::EntityEvent {
-					entity_id,
-					entity_status: 3,
-				};
+				let entity_event_packet = lib::packets::clientbound::play::EntityEvent { entity_id, entity_status: 3 };
 
 				game.packet_sender.send_packet_to_everyone_in_dimension(
 					players_clone,
@@ -58,16 +53,16 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 					entity_event_packet,
 				);
 
-				let mut used_tool: Slot = Slot::default();
+				let mut used_tool = Slot::default();
 				let mut cloned_player: Option<Entity> = None;
-				if let Some(player) = players.iter_mut().find(|x| x.entity_id == entity_id) {
-					used_tool = player.get_held_item(true).cloned().unwrap_or_default();
+				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
+					used_tool = player.get_held_item(true).clone();
 					cloned_player = Some(Entity::Player(player.clone()));
 				};
 
 				let items_to_drop = loot_table::get_entity_drops(
 					&game.loot_tables,
-					&data::entities::get_name_from_id(entity_clone.get_type()),
+					data::entities::get_name_from_id(entity_clone.get_type()),
 					&used_tool,
 					&game.block_state_data,
 					cloned_player.as_ref(),
@@ -81,13 +76,12 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 						players_clone,
 						&game.packet_sender,
 						&game.entity_id_manager,
+						0,
 					);
 				}
 			}
 			EntityTickOutcome::RemoveSelf => {
-				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities {
-					entity_ids: vec![entity_id],
-				};
+				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![entity_id] };
 
 				game.packet_sender.send_packet_to_everyone_in_dimension(
 					players_clone,
@@ -116,18 +110,14 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 						.entities
 						.iter()
 						.find(|x| x.get_common_entity_data().entity_id == entity_id)
-						.unwrap()
-						.get_common_entity_data()
-						.position
-						.into(),
+						.map(|x| x.get_common_entity_data().position.into())
+						.unwrap_or_default(),
 				) {
 					chunk.modified = true;
 				};
 			}
 			EntityTickOutcome::RemoveOthers(entity_ids) => {
-				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities {
-					entity_ids: entity_ids.clone(),
-				};
+				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities { entity_ids: entity_ids.clone() };
 
 				game.packet_sender.send_packet_to_everyone_in_dimension(
 					players_clone,
@@ -142,32 +132,9 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				if let Some(entity) = dimension.entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
 					entity.damage(damage, &game.packet_sender, players_clone);
 				};
-				if let Some(player) = players.iter_mut().find(|x| x.entity_id == entity_id) {
+				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
 					player.damage(damage, &game.packet_sender, players_clone);
 				};
-			}
-			EntityTickOutcome::SummonEntity(entity) => {
-				let spawn_packet = entity.to_spawn_entity_packet();
-
-				let metadata_packet = lib::packets::clientbound::play::SetEntityMetadata {
-					entity_id: entity.get_common_entity_data().entity_id,
-					metadata: entity.get_metadata(),
-				};
-
-				dimension.add_entity(*entity);
-
-				game.packet_sender.send_packet_to_everyone_in_dimension(
-					players_clone,
-					&dimension.name,
-					lib::packets::clientbound::play::SpawnEntity::PACKET_ID,
-					spawn_packet,
-				);
-				game.packet_sender.send_packet_to_everyone_in_dimension(
-					players_clone,
-					&dimension.name,
-					lib::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
-					metadata_packet,
-				);
 			}
 			EntityTickOutcome::DoneBreeding(a, b) => {
 				if !already_bred_pairs.contains(&(a, b)) && !already_bred_pairs.contains(&(b, a)) {
@@ -181,7 +148,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 					}
 
 					let mut entity = entity::new(
-						&data::entities::get_name_from_id(entity_a.get_type()),
+						data::entities::get_name_from_id(entity_a.get_type()),
 						CommonEntity {
 							position: entity_a.get_common_entity_data().position,
 							velocity: EntityPosition::default(),
@@ -244,10 +211,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 						players_clone,
 						&dimension.name,
 						lib::packets::clientbound::play::BlockUpdate::PACKET_ID,
-						lib::packets::clientbound::play::BlockUpdate {
-							location: block_position,
-							block_id: block_state_id as i32,
-						},
+						lib::packets::clientbound::play::BlockUpdate { location: block_position, block_id: block_state_id as i32 },
 					);
 				};
 			}
@@ -258,9 +222,9 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 					//dont forget that entity needs to be put in the other dimension
 				}
 
-				if let Some(player) = players.iter_mut().find(|x| x.entity_id == entity_id) {
+				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
 					game.task_queue.insert(Task {
-						task: TaskItem::PlayerUseNetherPortal(player.uuid, new_dimension_name),
+						task: TaskItem::PlayerUseNetherPortal(player.get_common_entity_data().uuid, new_dimension_name),
 						run_in_ticks: 0,
 					});
 				}
@@ -268,20 +232,19 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				dimension.entities = entities;
 			}
 			EntityTickOutcome::UseEndPortal(new_dimension_name) => {
-				let mut entities = std::mem::take(&mut dimension.entities);
-				if let Some(_entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
-					todo!();
-					//dont forget that entity needs to be put in the other dimension
+				//let mut entities = std::mem::take(&mut dimension.entities);
+				//if let Some(_entity) = entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
+				//todo!();
+				//dont forget that entity needs to be put in the other dimension
+				//}
+
+				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == entity_id) {
+					game
+						.task_queue
+						.insert(Task { task: TaskItem::PlayerUseEndPortal(player.get_common_entity_data().uuid, new_dimension_name), run_in_ticks: 0 });
 				}
 
-				if let Some(player) = players.iter_mut().find(|x| x.entity_id == entity_id) {
-					game.task_queue.insert(Task {
-						task: TaskItem::PlayerUseEndPortal(player.uuid, new_dimension_name),
-						run_in_ticks: 0,
-					});
-				}
-
-				dimension.entities = entities;
+				//dimension.entities = entities;
 			}
 			EntityTickOutcome::LoadChunk(x, z) => {
 				if let Some(chunk) = dimension.chunks.get_mut(&(x, z)) {
@@ -308,7 +271,7 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				if let Some(entity) = dimension.entities.iter_mut().find(|x| x.get_common_entity_data().entity_id == target_entity_id) {
 					entity.damage(damage, &game.packet_sender, players_clone);
 				};
-				if let Some(player) = players.iter_mut().find(|x| x.entity_id == target_entity_id) {
+				if let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().entity_id == target_entity_id) {
 					player.damage(damage, &game.packet_sender, players_clone);
 				};
 			}
@@ -320,16 +283,14 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 				};
 			}
 			EntityTickOutcome::GetPickedUpByPlayer(item, item_entity_id, player_uuid) => {
-				let Some(player) = players.iter_mut().find(|x| x.uuid == player_uuid) else {
+				let Some(player) = players.iter_mut().find(|x| x.get_common_entity_data().uuid == player_uuid) else {
 					continue;
 				};
 
 				player.pickup_item(item, item_entity_id, players_clone, &game.packet_sender);
 
 				//same as RemoveSelf
-				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities {
-					entity_ids: vec![entity_id],
-				};
+				let remove_entities_packet = lib::packets::clientbound::play::RemoveEntities { entity_ids: vec![entity_id] };
 
 				game.packet_sender.send_packet_to_everyone_in_dimension(
 					players_clone,
@@ -351,6 +312,9 @@ pub fn process(entity_tick_outcomes: Vec<(i32, EntityTickOutcome)>, game: Arc<Ga
 					chunk.modified = true;
 				};
 				dimension.entities.retain(|x| x.get_common_entity_data().entity_id != entity_id);
+			}
+			EntityTickOutcome::EnderDragonKilled => {
+				game.task_queue.insert(Task { task: TaskItem::EnderDragonKilled, run_in_ticks: 0 });
 			}
 		}
 	}

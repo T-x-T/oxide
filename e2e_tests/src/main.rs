@@ -78,15 +78,11 @@ fn handle_packet(
 					client_lib::actually_send_packet(
 						send_stream,
 						lib::packets::serverbound::play::ServerboundKeepAlive::PACKET_ID,
-						lib::packets::serverbound::play::ServerboundKeepAlive {
-							keep_alive_id: parsed_packet.keep_alive_id,
-						}
-						.try_into()
-						.unwrap(),
+						lib::packets::serverbound::play::ServerboundKeepAlive { keep_alive_id: parsed_packet.keep_alive_id }.try_into().unwrap(),
 					)
 					.unwrap();
 				}
-				0x6f => (), //update time
+				lib::packets::clientbound::play::UpdateTime::PACKET_ID => (),
 				_ => {
 					//println!("unkown clientbound packet received with id: 0x{packet_id:02x}");
 				}

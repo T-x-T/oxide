@@ -9,11 +9,7 @@ pub struct DecoratedPot {
 
 impl CommonBlockEntity for DecoratedPot {
 	fn new(position: BlockPosition) -> Self {
-		return Self {
-			position,
-			components: Vec::new(),
-			item: Slot::default(),
-		};
+		return Self { position, components: Vec::new(), item: Slot::default() };
 	}
 
 	fn get_contained_items_mut(&mut self) -> &mut [Slot] {
@@ -38,26 +34,14 @@ impl TryFrom<NbtListTag> for DecoratedPot {
 		let x = value.get_child("x").unwrap().as_int();
 		let y = value.get_child("y").unwrap().as_int() as i16;
 		let z = value.get_child("z").unwrap().as_int();
-		let position = BlockPosition {
-			x,
-			y,
-			z,
-		};
+		let position = BlockPosition { x, y, z };
 
 		let mut item = Slot::default();
 		if let Some(raw_item) = value.get_child("Item") {
-			item = Slot {
-				id: data::items::get_item_id_by_name(raw_item.get_child("id").unwrap().as_string()).unwrap(),
-				count: raw_item.get_child("count").unwrap().as_int(),
-				components_to_add: Vec::new(),
-				components_to_remove: Vec::new(),
-			};
+			item =
+				Slot::new_from_name(raw_item.get_child("id").unwrap().as_string(), raw_item.get_child("count").unwrap().as_int() as u8).unwrap();
 		}
 
-		return Ok(DecoratedPot {
-			position,
-			components: Vec::new(),
-			item,
-		});
+		return Ok(DecoratedPot { position, components: Vec::new(), item });
 	}
 }

@@ -22,6 +22,7 @@ pub struct CommandArgument {
 	pub properties: ParserProperty,
 	pub next_arguments: Vec<CommandArgument>,
 	pub optional: bool,
+	pub is_literal: bool,
 }
 
 
@@ -346,13 +347,6 @@ impl TryFrom<&mut Vec<u8>> for CommandNode {
 		};
 		let suggestions_type = if flags & 0x10 == 0x10 { Some(crate::deserialize::string(value)?) } else { None };
 
-		return Ok(Self {
-			flags,
-			children,
-			redirect_node,
-			name,
-			properties,
-			suggestions_type,
-		});
+		return Ok(Self { flags, children, redirect_node, name, properties, suggestions_type });
 	}
 }

@@ -18,6 +18,10 @@ pub struct World {
 	pub dimensions: HashMap<String, Dimension>,
 	pub loader: Box<dyn WorldLoader>,
 	pub default_spawn_location: BlockPosition,
+	pub world_age: i64,
+	pub time: i64,
+	pub ender_dragon_killed: bool,
+	pub ender_dragon_uuid: Option<u128>,
 }
 
 pub struct Dimension {
@@ -64,10 +68,16 @@ impl World {
 	pub fn new(loader: impl WorldLoader + 'static, entity_id_manager: &EntityIdManager, block_states: &HashMap<String, Block>) -> Self {
 		let mut dimensions: HashMap<String, Dimension> = HashMap::new();
 		let default_spawn_location: BlockPosition;
+		let world_age: i64;
+		let time: i64;
+		let ender_dragon_killed: bool;
+		let ender_dragon_uuid: Option<u128>;
 		if loader.is_initialized() {
 			let now = std::time::Instant::now();
 			println!("loading existing world");
 			default_spawn_location = loader.get_default_spawn_location();
+			world_age = loader.get_world_age();
+			time = loader.get_time();
 			dimensions.insert(
 				"minecraft:overworld".to_string(),
 				Dimension::new_from_loader(&loader, entity_id_manager, block_states, "minecraft:overworld"),
@@ -78,29 +88,26 @@ impl World {
 			);
 			dimensions
 				.insert("minecraft:the_end".to_string(), Dimension::new_from_loader(&loader, entity_id_manager, block_states, "minecraft:the_end"));
+			(ender_dragon_killed, ender_dragon_uuid) = loader.get_ender_dragon_state();
 			println!("finished loading existing world in {:.2?}", now.elapsed());
 		} else {
 			println!("create new world");
 			dimensions.insert("minecraft:overworld".to_string(), Dimension::new("minecraft:overworld"));
 			dimensions.insert("minecraft:the_nether".to_string(), Dimension::new("minecraft:the_nether"));
 			dimensions.insert("minecraft:the_end".to_string(), Dimension::new("minecraft:the_end"));
-			default_spawn_location = BlockPosition {
-				x: 0,
-				y: -48,
-				z: 0,
-			};
+			default_spawn_location = BlockPosition { x: 0, y: -48, z: 0 };
+			world_age = 0;
+			time = 0;
+			ender_dragon_killed = false;
+			ender_dragon_uuid = None;
 			println!("creation of new world finished");
 		}
-		return Self {
-			dimensions,
-			loader: Box::new(loader),
-			default_spawn_location,
-		};
+		return Self { dimensions, loader: Box::new(loader), default_spawn_location, world_age, time, ender_dragon_killed, ender_dragon_uuid };
 	}
 
 	pub fn save_to_disk(&mut self, block_states: &HashMap<String, Block>) {
 		self.dimensions.iter_mut().for_each(|x| x.1.save_to_disk(&*self.loader, block_states));
-		self.loader.write_level_dat(self.default_spawn_location);
+		self.loader.write_level_dat(self.default_spawn_location, self.world_age, self.time, self.ender_dragon_killed, self.ender_dragon_uuid);
 	}
 }
 
@@ -226,7 +233,14 @@ impl Dimension {
 		{
 			loader.save_to_disk(&self.chunks, self, block_states, &self.name);
 		}
+		let chunks_len_old = self.chunks.len();
+		let entities_len_old = self.entities.len();
 		self.chunks.retain(|_, x| x.keep_loaded_for_ticks > 0);
+		self.entities.retain(|x| {
+			let entity_chunk_position = BlockPosition::from(x.get_common_entity_data().position).convert_to_coordinates_of_chunk();
+			self.chunks.contains_key(&(entity_chunk_position.x, entity_chunk_position.z))
+		});
+		println!("pruned {} chunks and {} entities", chunks_len_old - self.chunks.len(), entities_len_old - self.entities.len());
 		for chunk in &mut self.chunks {
 			chunk.1.modified = false;
 		}
@@ -263,24 +277,25 @@ impl Dimension {
 		players_clone: &[Player],
 		packet_sender: &PacketSender,
 		entity_id_manager: &EntityIdManager,
+		pickup_delay: i16,
 	) {
 		let new_entity = ItemEntity {
 			common: CommonEntity {
-				position: EntityPosition {
-					x: position.x + 0.5,
-					z: position.z + 0.5,
-					..position
-				},
+				position: EntityPosition { x: position.x + 0.5, z: position.z + 0.5, ..position },
 				velocity: EntityPosition::default(),
 				uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 				entity_id: entity_id_manager.get_new(),
+				collision_shape: CollisionShape::new_from_cuboid(
+					Cuboid { x1: -0.125, y1: 0.0, z1: -0.125, x2: 0.125, y2: 0.25, z2: 0.125 },
+					EntityPosition { x: position.x + 0.5, z: position.z + 0.5, ..position },
+				),
 				..Default::default()
 			},
 			age: 0,
 			health: 5,
 			item: slot,
 			owner: player_uuid.unwrap_or_default(),
-			pickup_delay: 0,
+			pickup_delay,
 			thrower: player_uuid.unwrap_or_default(),
 		};
 
@@ -424,24 +439,13 @@ impl Dimension {
 
 impl Chunk {
 	pub fn new(chunk_x: i32, chunk_z: i32, chunk_sections: u8) -> Self {
-		let filled_chunk_sections = vec![
-			ChunkSection {
-				blocks: vec![1; 4096],
-				biomes: vec![40; 64],
-				sky_lights: vec![0x00; 2048],
-				block_lights: vec![0x00; 2048]
-			};
-			1
-		];
-		let empty_chunk_sections = vec![
-			ChunkSection {
-				blocks: vec![0; 4096],
-				biomes: vec![40; 64],
-				sky_lights: vec![0xFF; 2048],
-				block_lights: vec![0x00; 2048]
-			};
-			chunk_sections as usize - 1
-		];
+		let filled_chunk_sections =
+			vec![ChunkSection { blocks: vec![1; 4096], biomes: vec![40; 64], sky_lights: vec![0x00; 2048], block_lights: vec![0x00; 2048] }; 1];
+		let empty_chunk_sections =
+			vec![
+				ChunkSection { blocks: vec![0; 4096], biomes: vec![40; 64], sky_lights: vec![0xFF; 2048], block_lights: vec![0x00; 2048] };
+				chunk_sections as usize - 1
+			];
 		let mut all_chunk_sections = filled_chunk_sections.clone();
 		all_chunk_sections.append(&mut empty_chunk_sections.clone());
 
@@ -456,7 +460,7 @@ impl Chunk {
 			is_light_on: true,
 			modified: true,
 			block_entities: Vec::new(),
-			keep_loaded_for_ticks: 20 * 60,
+			keep_loaded_for_ticks: 20 * 240,
 			heightmap_motion_blocking: heightmap.to_vec(),
 			heightmap_motion_blocking_no_leaves: heightmap.to_vec(),
 			heightmap_ocean_floor: heightmap.to_vec(),
@@ -547,8 +551,10 @@ impl Chunk {
 		return self.block_entities.iter_mut().find(|x| x.get_position() == position);
 	}
 
-	pub fn get_light(&self, position_global: BlockPosition, lowest_block_y: i16) -> u8 {
-		let skylight = self.get_skylight(position_global, lowest_block_y);
+	pub fn get_light(&self, position_global: BlockPosition, lowest_block_y: i16, time: i64) -> u8 {
+		let normalized_time = time % 24000;
+		let max_skylight = if (13000..23000).contains(&normalized_time) { 0 } else { 15 };
+		let skylight = self.get_skylight(position_global, lowest_block_y).min(max_skylight);
 		assert!(skylight < 16);
 		let blocklight = self.get_blocklight(position_global, lowest_block_y);
 		assert!(blocklight < 16);
@@ -605,13 +611,7 @@ impl Chunk {
 		let highest_block_y = if lowest_block_y == -64 { 319 } else { 256 };
 
 		for y in position_in_chunk.y..=highest_block_y {
-			let block = self.get_block(
-				BlockPosition {
-					y,
-					..position_in_chunk
-				},
-				lowest_block_y,
-			);
+			let block = self.get_block(BlockPosition { y, ..position_in_chunk }, lowest_block_y);
 
 			let block_type = data::blocks::get_type_from_block_state_id(block);
 
@@ -627,15 +627,7 @@ impl Chunk {
 		let highest_block_y = if lowest_block_y == -64 { 319 } else { 256 };
 
 		for y in (lowest_block_y..=highest_block_y).rev() {
-			let block = self.get_block(
-				BlockPosition {
-					x,
-					y,
-					z,
-				}
-				.convert_to_position_in_chunk(),
-				lowest_block_y,
-			);
+			let block = self.get_block(BlockPosition { x, y, z }.convert_to_position_in_chunk(), lowest_block_y);
 
 			let block_type = data::blocks::get_type_from_block_state_id(block);
 
@@ -651,15 +643,7 @@ impl Chunk {
 		let highest_block_y = if lowest_block_y == -64 { 319 } else { 256 };
 
 		for y in (lowest_block_y..=highest_block_y).rev() {
-			let block = self.get_block(
-				BlockPosition {
-					x,
-					y,
-					z,
-				}
-				.convert_to_position_in_chunk(),
-				lowest_block_y,
-			);
+			let block = self.get_block(BlockPosition { x, y, z }.convert_to_position_in_chunk(), lowest_block_y);
 
 			let block_type = data::blocks::get_type_from_block_state_id(block);
 
@@ -682,15 +666,7 @@ impl Chunk {
 		let highest_block_y = if lowest_block_y == -64 { 319 } else { 256 };
 
 		for y in (lowest_block_y..=highest_block_y).rev() {
-			let block = self.get_block(
-				BlockPosition {
-					x,
-					y,
-					z,
-				}
-				.convert_to_position_in_chunk(),
-				lowest_block_y,
-			);
+			let block = self.get_block(BlockPosition { x, y, z }.convert_to_position_in_chunk(), lowest_block_y);
 
 			if block != 0 {
 				return y;
@@ -704,15 +680,7 @@ impl Chunk {
 		let highest_block_y = if lowest_block_y == -64 { 319 } else { 256 };
 
 		for y in (lowest_block_y..=highest_block_y).rev() {
-			let block = self.get_block(
-				BlockPosition {
-					x,
-					y,
-					z,
-				}
-				.convert_to_position_in_chunk(),
-				lowest_block_y,
-			);
+			let block = self.get_block(BlockPosition { x, y, z }.convert_to_position_in_chunk(), lowest_block_y);
 
 			let block_type = data::blocks::get_type_from_block_state_id(block);
 

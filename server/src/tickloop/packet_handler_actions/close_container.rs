@@ -5,20 +5,21 @@ pub fn process(peer_addr: SocketAddr, window_id: i32, game: Arc<Game>, players_c
 	let player = players.iter_mut().find(|x| x.peer_socket_address == peer_addr).unwrap();
 	let mut world = game.world.lock().unwrap();
 
-
 	if window_id == 0 {
 		//Drop items in crafting field
 		let mut inventory = player.get_inventory().clone();
 		let mut inventory_updated = false;
+		if !inventory[0].is_empty() {
+			inventory[0] = Slot::default();
+			inventory_updated = true;
+		}
 		for i in 1..=4 {
 			let slot = &mut inventory[i];
-			if let Some(slot) = slot
-				&& slot.count > 0
-			{
+			if !slot.is_empty() {
 				inventory_updated = true;
 				let dimension = world.dimensions.get_mut(player.get_dimension()).unwrap();
-
-				dimension.summon_item(player.get_position(), slot.clone(), None, players_clone, &game.packet_sender, &game.entity_id_manager);
+				dimension.summon_item(player.get_position(), slot.clone(), None, players_clone, &game.packet_sender, &game.entity_id_manager, 0);
+				slot.empty();
 			}
 		}
 
@@ -28,9 +29,20 @@ pub fn process(peer_addr: SocketAddr, window_id: i32, game: Arc<Game>, players_c
 	} else {
 		let player_position = player.get_position();
 		let dimension = world.dimensions.get_mut(player.get_dimension()).unwrap();
-		player.crafting_table_slots.iter_mut().filter(|x| x.count > 0).for_each(|x| {
-			dimension.summon_item(player_position, x.clone(), None, players_clone, &game.packet_sender, &game.entity_id_manager);
+		player.crafting_table_slots.iter_mut().filter(|x| x.get_count() > 0).for_each(|x| {
+			dimension.summon_item(player_position, x.clone(), None, players_clone, &game.packet_sender, &game.entity_id_manager, 0);
 		});
+		player.crafting_table_slots = [
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+			Slot::default(),
+		];
 
 		if let Some(position) = player.opened_inventory_at {
 			let number_of_players_with_container_opened =

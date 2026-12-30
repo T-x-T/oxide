@@ -20,10 +20,7 @@ fn main() {
 		let mut client_read_stream = client_send_stream.try_clone().unwrap();
 		let server_send_stream = server_read_stream.try_clone().unwrap();
 
-		let connection = Arc::new(Mutex::new(Connection {
-			state: lib::ConnectionState::Handshaking,
-			protocol_version: 0,
-		}));
+		let connection = Arc::new(Mutex::new(Connection { state: lib::ConnectionState::Handshaking, protocol_version: 0 }));
 		let connection_clone = connection.clone();
 
 		//Handle packets coming in on the server side
@@ -58,10 +55,8 @@ fn main() {
 						if packet_id == 0x00 {
 							let parsed_packet = lib::packets::serverbound::handshaking::Handshake::try_from(server_packet.data.clone()).unwrap();
 							println!("parsed packet: {parsed_packet:?}");
-							let new_connection_data = Connection {
-								state: parsed_packet.next_state.clone().into(),
-								protocol_version: parsed_packet.protocol_version,
-							};
+							let new_connection_data =
+								Connection { state: parsed_packet.next_state.clone().into(), protocol_version: parsed_packet.protocol_version };
 							*connection.lock().unwrap() = new_connection_data.clone();
 							println!("Set state to {:?} and version to {}", new_connection_data.state, new_connection_data.protocol_version);
 							parsed_server_packet = Some(parsed_packet.try_into().unwrap());
@@ -316,9 +311,9 @@ fn main() {
 								parsed_client_packet = Some(parsed_packet.try_into().unwrap());
 							}
 							lib::packets::clientbound::play::Commands::PACKET_ID => {
-								//let parsed_packet = lib::packets::clientbound::play::Commands::try_from(client_packet.data.clone()).unwrap();
-								//println!("parsed packet: {parsed_packet:?}");
-								//parsed_client_packet = Some(parsed_packet.try_into().unwrap());
+								let parsed_packet = lib::packets::clientbound::play::Commands::try_from(client_packet.data.clone()).unwrap();
+								println!("parsed packet: {parsed_packet:?}");
+								parsed_client_packet = Some(parsed_packet.try_into().unwrap());
 							}
 							lib::packets::clientbound::play::SetPlayerInventorySlot::PACKET_ID => {
 								let parsed_packet = lib::packets::clientbound::play::SetPlayerInventorySlot::try_from(client_packet.data.clone()).unwrap();
@@ -388,7 +383,7 @@ fn main() {
 								//println!("parsed packet: {parsed_packet:?}");
 								//parsed_client_packet = Some(parsed_packet.try_into().unwrap());
 							}
-							0x6f => (), //update time
+							lib::packets::clientbound::play::UpdateTime::PACKET_ID => (),
 							_ => {
 								println!("unkown clientbound packet received with id: 0x{packet_id:02x}");
 							}

@@ -13,8 +13,10 @@ pub fn init(game: &mut Game) {
 				properties: ParserProperty::BlockPos,
 				next_arguments: Vec::new(),
 				optional: false,
+				is_literal: false,
 			}],
 			optional: false,
+			is_literal: false,
 		}],
 	});
 }
@@ -27,6 +29,7 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 
 	let mut world = game.world.lock().unwrap();
 	let players = game.players.lock().unwrap();
+	let players_clone = players.clone();
 	let player = players.iter().find(|x| x.peer_socket_address == socket_addr).unwrap();
 
 	let command_parts: Vec<&str> = command.split(" ").collect();
@@ -78,11 +81,7 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 		return Ok(());
 	}
 
-	let block_position = BlockPosition {
-		x,
-		y,
-		z,
-	};
+	let block_position = BlockPosition { x, y, z };
 	let dimension = world.dimensions.get_mut(player.get_dimension()).unwrap();
 
 	let blocks_to_update = lib::block::get_block_state_id(
@@ -96,6 +95,7 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 		0.0,
 		0.0,
 		&game.block_state_data,
+		&players_clone, //TODO: this should force place anyways, maybe break lib::block::get_block_state_id apart
 	);
 
 	for (block_state_id, position) in blocks_to_update {
@@ -117,13 +117,9 @@ fn execute(command: String, socket_addr: Option<SocketAddr>, game: Arc<Game>) ->
 			&players,
 			player.get_dimension(),
 			lib::packets::clientbound::play::BlockUpdate::PACKET_ID,
-			lib::packets::clientbound::play::BlockUpdate {
-				location: position,
-				block_id: block_state_id as i32,
-			},
+			lib::packets::clientbound::play::BlockUpdate { location: position, block_id: block_state_id as i32 },
 		);
 	}
-
 
 	return Ok(());
 }

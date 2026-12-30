@@ -6,9 +6,11 @@ use std::collections::HashMap;
 use std::error::Error;
 
 mod barell;
+mod bed;
 mod beetroot;
 #[allow(clippy::module_inception)]
 mod block;
+mod button;
 mod carrot;
 mod chest;
 mod crop;
@@ -20,9 +22,11 @@ mod fence;
 mod fencegate;
 mod fire;
 mod iron_bars;
+mod ladder;
 mod nether_portal;
 mod potato;
 mod rotated_pillar;
+mod sapling;
 mod slab;
 mod stained_glass_pane;
 mod stair;
@@ -40,6 +44,7 @@ pub fn get_block_state_id(
 	cursor_position_y: f32,
 	cursor_position_z: f32,
 	block_states: &HashMap<String, Block>,
+	players: &[Player],
 ) -> Vec<(u16, BlockPosition)> {
 	let block = data::blocks::get_block_from_name(used_item_name, block_states);
 	if block.block_name == "minecraft:air" {
@@ -141,11 +146,54 @@ pub fn get_block_state_id(
 			cursor_position_z,
 			block_states,
 		)),
+		Type::Bed => output.append(&mut bed::get_block_state_id(cardinal_direction, dimension, position, used_item_name, block_states)),
+		Type::Ladder => output.append(&mut ladder::get_block_state_id(
+			face,
+			cardinal_direction,
+			dimension,
+			position,
+			used_item_name,
+			cursor_position_x,
+			cursor_position_y,
+			cursor_position_z,
+			block_states,
+		)),
+		Type::Button => output.append(&mut button::get_block_state_id(cardinal_direction, face, position, used_item_name, block_states)),
 		_ => (),
 	}
 
 	if output.is_empty() {
 		output.push((block.states[block.default_state].id, position));
+	}
+
+	for (block_state_id, position_to_check) in &output {
+		let blocks_collision_shape = get_collision_shape(*block_state_id, *position_to_check, block_states);
+		let closeby_players: Vec<&Player> =
+			players.iter().filter(|x| x.get_common_entity_data().position.distance_to((*position_to_check).into()) < 2.0).collect();
+		for player in closeby_players {
+			let mut collision_shape = player.get_common_entity_data().collision_shape.clone();
+			collision_shape.set_base_coordinates(EntityPosition {
+				y: player.get_common_entity_data().position.y + 0.1,
+				..player.get_common_entity_data().position
+			});
+			if collision_shape.collides_with(&blocks_collision_shape) {
+				return vec![(0, position)];
+			}
+		}
+
+		let closeby_entities: Vec<&Entity> = dimension
+			.entities
+			.iter()
+			.filter(|x| x.get_type_string() != "minecraft:item")
+			.filter(|x| x.get_common_entity_data().position.distance_to((*position_to_check).into()) < 10.0)
+			.collect();
+		for entity in closeby_entities {
+			let mut collision_shape = entity.get_common_entity_data().collision_shape.clone();
+			collision_shape.set_base_coordinates(entity.get_common_entity_data().position);
+			if collision_shape.collides_with(&blocks_collision_shape) {
+				return vec![(0, position)];
+			}
+		}
 	}
 
 	return output;
@@ -185,10 +233,7 @@ impl BlockUpdateOutcome {
 					players,
 					&dimension.name,
 					crate::packets::clientbound::play::BlockUpdate::PACKET_ID,
-					crate::packets::clientbound::play::BlockUpdate {
-						location: position,
-						block_id: new_block_id as i32,
-					},
+					crate::packets::clientbound::play::BlockUpdate { location: position, block_id: new_block_id as i32 },
 				);
 			}
 			BlockUpdateOutcome::DestroyAndDropSelf(old_block_id) => {
@@ -196,10 +241,7 @@ impl BlockUpdateOutcome {
 					players,
 					&dimension.name,
 					crate::packets::clientbound::play::BlockUpdate::PACKET_ID,
-					crate::packets::clientbound::play::BlockUpdate {
-						location: position,
-						block_id: 0,
-					},
+					crate::packets::clientbound::play::BlockUpdate { location: position, block_id: 0 },
 				);
 
 				let res = dimension.overwrite_block(position, 0).unwrap();
@@ -214,8 +256,8 @@ impl BlockUpdateOutcome {
 				let items_to_drop = crate::loot_table::get_block_drops(loot_tables, old_block_id, &Slot::default(), block_state_data, None);
 
 				for item_to_drop in items_to_drop {
-					if item_to_drop.id != 0 {
-						dimension.summon_item(position.into(), item_to_drop, None, players, packet_sender, entity_id_manager);
+					if !item_to_drop.is_empty() {
+						dimension.summon_item(position.into(), item_to_drop, None, players, packet_sender, entity_id_manager, 0);
 					}
 				}
 			}
@@ -233,30 +275,12 @@ pub fn update_all_recursively(
 	loot_tables: &HashMap<&'static str, HashMap<&'static str, loot_table::LootTable>>,
 ) {
 	let blocks_to_update = [
-		BlockPosition {
-			x: position.x + 1,
-			..position
-		},
-		BlockPosition {
-			x: position.x - 1,
-			..position
-		},
-		BlockPosition {
-			y: position.y + 1,
-			..position
-		},
-		BlockPosition {
-			y: position.y - 1,
-			..position
-		},
-		BlockPosition {
-			z: position.z + 1,
-			..position
-		},
-		BlockPosition {
-			z: position.z - 1,
-			..position
-		},
+		BlockPosition { x: position.x + 1, ..position },
+		BlockPosition { x: position.x - 1, ..position },
+		BlockPosition { y: position.y + 1, ..position },
+		BlockPosition { y: position.y - 1, ..position },
+		BlockPosition { z: position.z + 1, ..position },
+		BlockPosition { z: position.z - 1, ..position },
 	];
 
 	for block_to_update in blocks_to_update {
@@ -289,6 +313,9 @@ fn update(
 		Type::Carrot => carrot::update(position, dimension, block_states, block_state_id),
 		Type::Potato => potato::update(position, dimension, block_states, block_state_id),
 		Type::NetherPortal => nether_portal::update(position, dimension, block_states, block_state_id),
+		Type::Bed => bed::update(position, dimension, block_states, block_state_id),
+		Type::Ladder => ladder::update(position, dimension, block_states, block_state_id),
+		Type::Button => button::update(position, dimension, block_states, block_state_id),
 		_ => BlockUpdateOutcome::DoNothing,
 	};
 
@@ -301,6 +328,7 @@ pub enum BlockInteractionResult {
 	OverwriteBlocks(Vec<(u16, BlockPosition)>),
 	OpenInventory(Inventory),
 	OpenSignEditor,
+	GoToBed(BlockPosition),
 	Nothing,
 }
 
@@ -336,11 +364,12 @@ impl BlockInteractionResult {
 				packet_sender.send_packet_to_player(
 					&player.peer_socket_address,
 					crate::packets::clientbound::play::OpenSignEditor::PACKET_ID,
-					crate::packets::clientbound::play::OpenSignEditor {
-						location: position,
-						is_front_text: true,
-					},
+					crate::packets::clientbound::play::OpenSignEditor { location: position, is_front_text: true },
 				);
+				Ok(Vec::new())
+			}
+			BlockInteractionResult::GoToBed(position_of_bed) => {
+				player.set_is_sleeping(players, packet_sender, true, Some(position_of_bed), dimension)?;
 				Ok(Vec::new())
 			}
 			BlockInteractionResult::Nothing => Ok(Vec::new()),
@@ -360,10 +389,7 @@ pub fn interact_with_block_at(
 ) -> BlockInteractionResult {
 	let block_name_at_location = data::blocks::get_block_name_from_block_state_id(block_id_at_location);
 	if ("minecraft:grass_block" == block_name_at_location || "minecraft:dirt" == block_name_at_location)
-		&& data::tags::get_item()
-			.get("hoes")
-			.unwrap()
-			.contains(&data::items::get_item_name_by_id(player.get_held_item(true).cloned().unwrap_or_default().id).unwrap())
+		&& data::tags::get_item().get("hoes").unwrap().contains(&player.get_held_item(true).clone().get_item_name())
 	{
 		let block = data::blocks::get_block_from_name("minecraft:farmland", block_states);
 		let block_state_id = block.states.iter().find(|x| x.properties.contains(&Property::FarmMoisture(FarmMoisture::Num0))).unwrap().id;
@@ -373,6 +399,7 @@ pub fn interact_with_block_at(
 	let block_type_at_location = data::blocks::get_type_from_block_state_id(block_id_at_location);
 
 	return match block_type_at_location {
+		Type::Bed => BlockInteractionResult::GoToBed(location),
 		Type::Door => door::interact(location, block_id_at_location, face, block_states),
 		Type::Trapdoor => trapdoor::interact(location, block_id_at_location, face, block_states),
 		Type::FenceGate => fencegate::interact(location, block_id_at_location, face, block_states),
@@ -445,6 +472,17 @@ pub fn get_hardness(block_id: u16, block_states: &HashMap<String, Block>) -> f32
 		Type::Carrot => 0.0,
 		Type::Potato => 0.0,
 		Type::Beetroot => 0.0,
+		Type::Sapling => 0.0,
+		Type::Torch => 0.0,
+		Type::WallTorch => 0.0,
+		Type::RedstoneTorch => 0.0,
+		Type::RedstoneWallTorch => 0.0,
+		Type::Flower => 0.0,
+		Type::FlowerPot => 0.0,
+		Type::TallFlower => 0.0,
+		Type::Mushroom => 0.0,
+		Type::LeafLitter => 0.0,
+		Type::Azalea => 0.0,
 		_ => 1.0,
 	};
 }
@@ -454,17 +492,26 @@ pub fn tick(
 	dimension: &Dimension,
 	block_position: BlockPosition,
 	block_states: &HashMap<String, Block>,
-) -> u16 {
+) -> Vec<(BlockPosition, u16)> {
 	let block_type = data::blocks::get_type_from_block_state_id(current_block_state_id);
 
-	return match block_type {
+	let new_blocks = match block_type {
 		Type::Crop => crop::tick(current_block_state_id, dimension, block_position, block_states),
 		Type::Carrot => carrot::tick(current_block_state_id, dimension, block_position, block_states),
 		Type::Potato => potato::tick(current_block_state_id, dimension, block_position, block_states),
 		Type::Beetroot => beetroot::tick(current_block_state_id, dimension, block_position, block_states),
 		Type::Farm => farm::tick(current_block_state_id, dimension, block_position, block_states),
-		_ => current_block_state_id,
+		Type::Sapling => sapling::tick(current_block_state_id, dimension, block_position, block_states),
+		_ => vec![(BlockPosition::default(), current_block_state_id)],
 	};
+
+	return new_blocks
+		.into_iter()
+		.map(|mut x| {
+			x.0 = x.0 + block_position;
+			x
+		})
+		.collect();
 }
 
 pub fn get_collision_shape(block_state_id: u16, position: BlockPosition, block_states: &HashMap<String, Block>) -> CollisionShape {
@@ -475,17 +522,7 @@ pub fn get_collision_shape(block_state_id: u16, position: BlockPosition, block_s
 
 	return match block_type_at_location {
 		Type::Slab => slab::get_collision_shape(block_state_id, position, block_states),
-		_ => CollisionShape::new_from_cuboid(
-			Cuboid {
-				x1: 0.0,
-				y1: 0.0,
-				z1: 0.0,
-				x2: 1.0,
-				y2: 1.0,
-				z2: 1.0,
-			},
-			position.into(),
-		),
+		_ => CollisionShape::new_from_cuboid(Cuboid { x1: 0.0, y1: 0.0, z1: 0.0, x2: 1.0, y2: 1.0, z2: 1.0 }, position.into()),
 	};
 }
 

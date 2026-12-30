@@ -58,24 +58,17 @@ impl std::io::Write for MockReadWriter {
 	}
 }
 
-
-//TODO: use new EntityPosition struct here too
 #[derive(Debug)]
 pub struct Player {
-	position: EntityPosition,
-	last_position: EntityPosition,
-	pub velocity: EntityPosition,
 	pub display_name: String,
-	pub uuid: u128,
 	pub peer_socket_address: SocketAddr,
 	pub connection_stream: Box<dyn ReadWrite>,
-	pub entity_id: i32,
 	pub waiting_for_confirm_teleportation: bool,
 	pub current_teleport_id: i32,
-	inventory: Vec<Option<Slot>>,
+	inventory: Vec<Slot>,
 	selected_slot: u8,
 	pub opened_inventory_at: Option<BlockPosition>,
-	pub cursor_item: Option<Slot>,
+	pub cursor_item: Slot,
 	is_sneaking: bool,
 	pub chat_message_index: i32,
 	gamemode: Gamemode,
@@ -83,7 +76,6 @@ pub struct Player {
 	is_mining: bool,
 	health: f32,
 	pub is_dead: bool,
-	fall_distance: f64,
 	food_level: u8,
 	food_saturation_level: f32,
 	food_tick_timer: u8,
@@ -98,20 +90,20 @@ pub struct Player {
 	pub loaded_chunks: Vec<(i32, i32)>,
 	pub portal_cooldown: u8,
 	pub permission: Permission,
+	common_entity_data: CommonEntity,
+	is_sleeping: bool,
+	position_of_bed: Option<BlockPosition>,
+	sleeping_for_ticks: i16,
+	container_click_state_id: i32,
 }
 
 //Manual implementation because TcpStream doesn't implement Clone, instead just call unwrap here on its try_clone() function
 impl Clone for Player {
 	fn clone(&self) -> Self {
 		Self {
-			position: self.position,
-			last_position: self.last_position,
-			velocity: self.velocity,
 			display_name: self.display_name.clone(),
-			uuid: self.uuid,
 			peer_socket_address: self.peer_socket_address,
 			connection_stream: self.connection_stream.box_clone().unwrap(),
-			entity_id: self.entity_id,
 			waiting_for_confirm_teleportation: self.waiting_for_confirm_teleportation,
 			current_teleport_id: self.current_teleport_id,
 			inventory: self.inventory.clone(),
@@ -125,7 +117,6 @@ impl Clone for Player {
 			is_mining: self.is_mining,
 			health: self.health,
 			is_dead: self.is_dead,
-			fall_distance: self.fall_distance,
 			food_level: self.food_level,
 			food_saturation_level: self.food_saturation_level,
 			food_tick_timer: self.food_tick_timer,
@@ -140,6 +131,11 @@ impl Clone for Player {
 			loaded_chunks: self.loaded_chunks.clone(),
 			portal_cooldown: self.portal_cooldown,
 			permission: self.permission,
+			common_entity_data: self.common_entity_data.clone(),
+			is_sleeping: self.is_sleeping,
+			position_of_bed: self.position_of_bed,
+			sleeping_for_ticks: self.sleeping_for_ticks,
+			container_click_state_id: self.container_click_state_id,
 		}
 	}
 }
@@ -147,7 +143,7 @@ impl Clone for Player {
 //manual implementation because TcpStream doesnt implement PartialEq
 impl PartialEq for Player {
 	fn eq(&self, other: &Self) -> bool {
-		self.uuid == other.uuid
+		self.common_entity_data.uuid == other.common_entity_data.uuid
 	}
 }
 
@@ -157,36 +153,29 @@ impl CommonEntityTrait for Player {
 	}
 
 	fn get_common_entity_data(&self) -> &CommonEntity {
-		todo!();
+		return &self.common_entity_data;
 	}
 
 	fn get_common_entity_data_cloned(&self) -> CommonEntity {
 		return CommonEntity {
-			position: self.position,
-			velocity: self.velocity,
-			uuid: self.uuid,
-			entity_id: self.entity_id,
+			position: self.common_entity_data.position,
+			velocity: self.common_entity_data.velocity,
+			uuid: self.common_entity_data.uuid,
+			entity_id: self.common_entity_data.entity_id,
 			collision_shape: CollisionShape::new_from_cuboid(
-				Cuboid {
-					x1: -0.3,
-					y1: 0.0,
-					z1: -0.3,
-					x2: 0.3,
-					y2: if self.is_sneaking { 1.5 } else { 1.8 },
-					z2: 0.3,
-				},
-				self.position,
+				Cuboid { x1: -0.3, y1: 0.0, z1: -0.3, x2: 0.3, y2: if self.is_sneaking { 1.5 } else { 1.8 }, z2: 0.3 },
+				self.common_entity_data.position,
 			),
 			..Default::default()
 		};
 	}
 
 	fn get_common_entity_data_mut(&mut self) -> &mut CommonEntity {
-		todo!();
+		return &mut self.common_entity_data;
 	}
 
-	fn set_common_entity_data(&mut self, _common_entity_data: CommonEntity) {
-		todo!();
+	fn set_common_entity_data(&mut self, common_entity_data: CommonEntity) {
+		self.common_entity_data = common_entity_data;
 	}
 
 	fn get_type(&self) -> i32 {
@@ -203,22 +192,34 @@ impl CommonEntityTrait for Player {
 				index: 16,
 				value: crate::packets::clientbound::play::EntityMetadataValue::Byte(127),
 			},
+			crate::packets::clientbound::play::EntityMetadata {
+				index: 14,
+				value: crate::packets::clientbound::play::EntityMetadataValue::OptionalPosition(self.position_of_bed), //is none when not sleeping
+			},
+			crate::packets::clientbound::play::EntityMetadata {
+				index: 6,
+				value: if self.position_of_bed.is_some() {
+					crate::packets::clientbound::play::EntityMetadataValue::Pose(2)
+				} else {
+					crate::packets::clientbound::play::EntityMetadataValue::Pose(0)
+				},
+			},
 		];
 	}
 
 	fn get_yaw_u8(&self) -> u8 {
-		return if self.position.yaw < 0.0 {
-			(((self.position.yaw / 90.0) * 64.0) + 256.0) as u8
+		return if self.common_entity_data.position.yaw < 0.0 {
+			(((self.common_entity_data.position.yaw / 90.0) * 64.0) + 256.0) as u8
 		} else {
-			((self.position.yaw / 90.0) * 64.0) as u8
+			((self.common_entity_data.position.yaw / 90.0) * 64.0) as u8
 		};
 	}
 
 	fn get_pitch_u8(&self) -> u8 {
-		return if self.position.pitch < 0.0 {
-			(((self.position.pitch / 90.0) * 64.0) + 256.0) as u8
+		return if self.common_entity_data.position.pitch < 0.0 {
+			(((self.common_entity_data.position.pitch / 90.0) * 64.0) + 256.0) as u8
 		} else {
-			((self.position.pitch / 90.0) * 64.0) as u8
+			((self.common_entity_data.position.pitch / 90.0) * 64.0) as u8
 		};
 	}
 
@@ -227,19 +228,34 @@ impl CommonEntityTrait for Player {
 	}
 
 	fn is_on_ground(&self, dimension: &Dimension, block_state_data: &HashMap<String, basic_types::blocks::Block>) -> bool {
-		return self.is_on_ground_at(dimension, self.position, block_state_data);
+		return self.is_on_ground_at(dimension, self.common_entity_data.position, block_state_data);
 	}
 
-	fn tick(
+	fn extra_tick(
 		&mut self,
 		dimension: &Dimension,
 		players: &[Player],
 		packet_sender: &PacketSender,
 		entity_id_manager: &EntityIdManager,
-		block_state_data: &HashMap<String, basic_types::blocks::Block>,
+		_block_state_data: &HashMap<String, basic_types::blocks::Block>,
 	) -> Vec<EntityTickOutcome> {
 		let mut output: Vec<EntityTickOutcome> = Vec::new();
 
+		//resend all chunks around the player to make sure we actually sent them, as they might be loaded in a different thread
+		//because the first thing this checks is if the chunk has already been sent, we are not resending chunks the client already has
+		let current_chunk_coords = BlockPosition::from(self.get_position()).convert_to_coordinates_of_chunk();
+		for x in current_chunk_coords.x - crate::VIEW_DISTANCE as i32..=current_chunk_coords.x + crate::VIEW_DISTANCE as i32 {
+			for z in current_chunk_coords.z - crate::VIEW_DISTANCE as i32..=current_chunk_coords.z + crate::VIEW_DISTANCE as i32 {
+				self.send_chunk(dimension, x, z, packet_sender).unwrap();
+			}
+		}
+
+		//advance sleep timer
+		if self.is_sleeping && self.sleeping_for_ticks < 100 {
+			self.sleeping_for_ticks += 1;
+		}
+
+		//keep chunks around player loaded
 		let current_chunk_coords = BlockPosition::from(self.get_position()).convert_to_coordinates_of_chunk();
 		for x in current_chunk_coords.x - crate::VIEW_DISTANCE as i32..=current_chunk_coords.x + crate::VIEW_DISTANCE as i32 {
 			for z in current_chunk_coords.z - crate::VIEW_DISTANCE as i32..=current_chunk_coords.z + crate::VIEW_DISTANCE as i32 {
@@ -247,9 +263,10 @@ impl CommonEntityTrait for Player {
 			}
 		}
 
-		if self.health <= 0.0 {
+		//Handle player death
+		if self.health <= 0.0 && !self.is_dead {
 			for entity in self.die(packet_sender, entity_id_manager, players) {
-				output.push(EntityTickOutcome::SummonEntity(Box::new(entity)));
+				output.push(EntityTickOutcome::AddEntity(Box::new(entity)));
 			}
 		} else if self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure {
 			let ticks_between_regen = 80;
@@ -269,28 +286,10 @@ impl CommonEntityTrait for Player {
 				}
 			}
 
-			if self.position.y - self.last_position.y < 0.0 && !self.is_in_liquid(dimension) {
-				self.fall_distance += -(self.position.y - self.last_position.y);
-			} else {
-				let fall_damage_multiplier = 1.0; //will be important with enchantments and such
-				let safe_fall_height = 4.0;
-				let fall_damage = ((self.fall_distance - safe_fall_height) * fall_damage_multiplier).ceil();
-				if fall_damage > 0.0 {
-					output.push(EntityTickOutcome::DamageSelf(fall_damage as f32));
-				}
-				self.fall_distance = 0.0;
-			}
-
+			//Exhaustion during swimming
 			if self.is_in_liquid(dimension) {
-				self.fall_distance = 0.0;
-				let last_position_without_height = EntityPosition {
-					y: 0.0,
-					..self.last_position
-				};
-				let current_position_without_height = EntityPosition {
-					y: 0.0,
-					..self.position
-				};
+				let last_position_without_height = EntityPosition { y: 0.0, ..self.common_entity_data.last_position };
+				let current_position_without_height = EntityPosition { y: 0.0, ..self.common_entity_data.position };
 				self.exhaustion_swimming_for_meters += last_position_without_height.distance_to(current_position_without_height);
 				if self.exhaustion_swimming_for_meters >= 1.0 {
 					self.food_exhaustion_level += 0.01;
@@ -298,15 +297,10 @@ impl CommonEntityTrait for Player {
 				}
 			}
 
+			//Exhaustion because sprinting
 			if self.is_sprinting {
-				let last_position_without_height = EntityPosition {
-					y: 0.0,
-					..self.last_position
-				};
-				let current_position_without_height = EntityPosition {
-					y: 0.0,
-					..self.position
-				};
+				let last_position_without_height = EntityPosition { y: 0.0, ..self.common_entity_data.last_position };
+				let current_position_without_height = EntityPosition { y: 0.0, ..self.common_entity_data.position };
 				self.exhaustion_sprinting_for_meters += last_position_without_height.distance_to(current_position_without_height);
 				if self.exhaustion_sprinting_for_meters >= 1.0 {
 					self.food_exhaustion_level += 0.1;
@@ -314,6 +308,7 @@ impl CommonEntityTrait for Player {
 				}
 			}
 
+			//Decrease food level
 			if self.food_exhaustion_level >= 4.0 {
 				self.food_exhaustion_level -= 4.0;
 				if self.food_saturation_level > 0.0 {
@@ -325,14 +320,15 @@ impl CommonEntityTrait for Player {
 				}
 			}
 
+			//Eating
 			if self.started_eating_ticks_ago < 32 && self.started_eating_ticks_ago != 0 {
 				self.started_eating_ticks_ago += 1;
 			} else if self.started_eating_ticks_ago != 0 {
 				self.started_eating_ticks_ago = 0;
-
-				if let Some(hand_slot) = self.get_held_item(true) {
+				let hand_slot = self.get_held_item(true);
+				if !hand_slot.is_empty() {
 					let all_items = data::items::get_items();
-					let item_data = all_items.get(data::items::get_item_name_by_id(hand_slot.id).unwrap()).unwrap();
+					let item_data = all_items.get(hand_slot.get_item_name()).unwrap();
 
 					if let Some(nutrition) = item_data.nutrition {
 						self.add_nutrition(nutrition);
@@ -344,83 +340,15 @@ impl CommonEntityTrait for Player {
 					packet_sender.send_packet_to_player(
 						&self.peer_socket_address,
 						crate::packets::clientbound::play::EntityEvent::PACKET_ID,
-						crate::packets::clientbound::play::EntityEvent {
-							entity_id: self.entity_id,
-							entity_status: 9,
-						},
+						crate::packets::clientbound::play::EntityEvent { entity_id: self.common_entity_data.entity_id, entity_status: 9 },
 					);
 
-					let selected_slot = self.get_selected_inventory_slot().clone();
-					let selected_slot = selected_slot.map(|x| {
-						let new_item_count = x.count - 1;
-						if new_item_count == 0 {
-							None
-						} else {
-							Some(Slot {
-								count: new_item_count,
-								..x
-							})
-						}
-					});
-					self.set_selected_inventory_slot(selected_slot.flatten(), players, packet_sender);
+					let mut selected_slot = self.get_selected_inventory_slot().clone();
+					selected_slot.subtract_count_mut(1).unwrap();
+					self.set_selected_inventory_slot(selected_slot, players, packet_sender);
 				};
 			}
 		}
-
-		if self.last_position != self.position {
-			let position = EntityPosition {
-				x: self.get_position().x - 0.5,
-				z: self.get_position().z - 0.5,
-				..self.get_position()
-			};
-			let blocks_to_check = [
-				BlockPosition::from(position),
-				BlockPosition {
-					y: BlockPosition::from(position).y + 1,
-					..BlockPosition::from(position)
-				},
-			];
-
-			let mut teleported = false;
-			for block_to_check in blocks_to_check {
-				let block_state_id = dimension.get_block(block_to_check).unwrap_or_default();
-				if self.portal_cooldown == 0
-					&& data::blocks::get_block_from_name("minecraft:nether_portal", block_state_data).states.iter().any(|x| x.id == block_state_id)
-				{
-					teleported = true;
-					if self.get_dimension() == "minecraft:overworld" {
-						output.push(EntityTickOutcome::UseNetherPortal("minecraft:the_nether".to_string()));
-					} else {
-						output.push(EntityTickOutcome::UseNetherPortal("minecraft:overworld".to_string()));
-					}
-				}
-			}
-			if teleported {
-				self.portal_cooldown = 20;
-			} else if self.portal_cooldown > 0 {
-				self.portal_cooldown -= 1;
-			}
-		}
-
-		if self.last_position != self.position {
-			let position = EntityPosition {
-				x: self.get_position().x - 0.5,
-				z: self.get_position().z - 0.5,
-				..self.get_position()
-			};
-
-			let block_at_position = dimension.get_block(position.into()).unwrap_or_default();
-			let end_portal_block_id = data::blocks::get_block_from_name("minecraft:end_portal", block_state_data).states.first().unwrap().id;
-			if block_at_position == end_portal_block_id {
-				if self.get_dimension() == "minecraft:the_end" {
-					output.push(EntityTickOutcome::UseEndPortal("minecraft:overworld".to_string()));
-				} else {
-					output.push(EntityTickOutcome::UseEndPortal("minecraft:the_end".to_string()));
-				}
-			}
-		}
-
-		self.last_position = self.position;
 
 		return output;
 	}
@@ -429,15 +357,21 @@ impl CommonEntityTrait for Player {
 		if self.gamemode == Gamemode::Creative || self.gamemode == Gamemode::Spectator {
 			return;
 		}
-		self.health -= damage;
+
+		let armor_points = self.get_armor_points() as f32;
+		let armor_toughness = self.get_armor_toughness() as f32;
+		let damage_reduction_percent =
+			(((armor_points / 5.0).max(armor_points - ((4.0 * damage) / (armor_toughness.min(20.0) + 8.0))).min(20.0)) / 25.0) * 100.0;
+
+		let damage_reduction = (damage_reduction_percent / 100.0) * damage;
+		assert!(damage_reduction < damage);
+
+		self.health -= damage - damage_reduction;
 		self.food_exhaustion_level += 0.1;
 
 		self.send_health_and_food_to_client(packet_sender);
 
-		let hurt_animation_packet = crate::packets::clientbound::play::HurtAnimation {
-			entity_id: self.entity_id,
-			yaw: 0.0,
-		};
+		let hurt_animation_packet = crate::packets::clientbound::play::HurtAnimation { entity_id: self.common_entity_data.entity_id, yaw: 0.0 };
 
 		packet_sender.send_packet_to_everyone_in_dimension(
 			players,
@@ -457,7 +391,7 @@ impl CommonEntityTrait for Player {
 		block_state_data: &HashMap<String, basic_types::blocks::Block>,
 	) {
 		self.dimension = new_dimension_name.to_string();
-		self.position = position.into();
+		self.common_entity_data.position = position.into();
 		self.loaded_chunks = Vec::new();
 
 		packet_sender.send_packet_to_player(
@@ -492,8 +426,8 @@ impl CommonEntityTrait for Player {
 					other_peer_addr,
 					crate::packets::clientbound::play::SpawnEntity::PACKET_ID,
 					crate::packets::clientbound::play::SpawnEntity {
-						entity_id: self.entity_id,
-						entity_uuid: self.uuid,
+						entity_id: self.common_entity_data.entity_id,
+						entity_uuid: self.common_entity_data.uuid,
 						entity_type: data::entities::get_id_from_name("minecraft:player"),
 						x: self.get_position().x,
 						y: self.get_position().y,
@@ -514,7 +448,7 @@ impl CommonEntityTrait for Player {
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::EntityEvent::PACKET_ID,
 			crate::packets::clientbound::play::EntityEvent {
-				entity_id: self.entity_id,
+				entity_id: self.common_entity_data.entity_id,
 				entity_status: permissions::calculate_level_for_protocol(self.permission),
 			},
 		);
@@ -539,22 +473,10 @@ impl CommonEntityTrait for Player {
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::GameEvent::PACKET_ID,
-			crate::packets::clientbound::play::GameEvent {
-				event: 13,
-				value: 0.0,
-			},
+			crate::packets::clientbound::play::GameEvent { event: 13, value: 0.0 },
 		);
 
-		packet_sender.send_packet_to_player(
-			&self.peer_socket_address,
-			crate::packets::clientbound::play::SetContainerContent::PACKET_ID,
-			crate::packets::clientbound::play::SetContainerContent {
-				window_id: 0,
-				state_id: 1,
-				slot_data: self.get_inventory().clone(),
-				carried_item: None,
-			},
-		);
+		self.send_container_content_data(packet_sender, 0, self.get_inventory().clone(), Slot::default());
 
 		let current_chunk_coords = BlockPosition::from(self.get_position()).convert_to_coordinates_of_chunk();
 
@@ -565,7 +487,7 @@ impl CommonEntityTrait for Player {
 		}
 
 		for player in players_clone {
-			if player.uuid == self.uuid {
+			if player.common_entity_data.uuid == self.common_entity_data.uuid {
 				continue;
 			}
 
@@ -577,8 +499,8 @@ impl CommonEntityTrait for Player {
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::SpawnEntity::PACKET_ID,
 				crate::packets::clientbound::play::SpawnEntity {
-					entity_id: player.entity_id,
-					entity_uuid: player.uuid,
+					entity_id: player.common_entity_data.entity_id,
+					entity_uuid: player.common_entity_data.uuid,
 					entity_type: data::entities::get_id_from_name("minecraft:player"),
 					x: player.get_position().x,
 					y: player.get_position().y,
@@ -597,7 +519,7 @@ impl CommonEntityTrait for Player {
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
 				crate::packets::clientbound::play::SetEntityMetadata {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					metadata: self.get_metadata(),
 				},
 			);
@@ -606,14 +528,14 @@ impl CommonEntityTrait for Player {
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::SetEquipment::PACKET_ID,
 				crate::packets::clientbound::play::SetEquipment {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					equipment: vec![
-						(0, player.get_inventory()[(player.get_selected_slot() + 36) as usize].clone()),
-						(1, player.get_inventory()[45].clone()),
-						(2, player.get_inventory()[8].clone()),
-						(3, player.get_inventory()[7].clone()),
-						(4, player.get_inventory()[6].clone()),
-						(5, player.get_inventory()[5].clone()),
+						(0, player.get_inventory()[(player.get_selected_slot() + 36) as usize].clone().into()),
+						(1, player.get_inventory()[45].clone().into()),
+						(2, player.get_inventory()[8].clone().into()),
+						(3, player.get_inventory()[7].clone().into()),
+						(4, player.get_inventory()[6].clone().into()),
+						(5, player.get_inventory()[5].clone().into()),
 					],
 				},
 			);
@@ -622,7 +544,7 @@ impl CommonEntityTrait for Player {
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::UpdateEntityRotation::PACKET_ID,
 				crate::packets::clientbound::play::UpdateEntityRotation {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					on_ground: player.is_on_ground(dimension, block_state_data),
 					yaw: player.get_yaw_u8(),
 					pitch: player.get_pitch_u8(),
@@ -632,7 +554,7 @@ impl CommonEntityTrait for Player {
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::SetHeadRotation::PACKET_ID,
 				crate::packets::clientbound::play::SetHeadRotation {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					head_yaw: player.get_yaw_u8(),
 				},
 			);
@@ -640,7 +562,7 @@ impl CommonEntityTrait for Player {
 
 		//Spawn player entity for other players that are already connected
 		for player in players_clone {
-			if player.uuid == self.uuid {
+			if player.common_entity_data.uuid == self.common_entity_data.uuid {
 				continue;
 			}
 
@@ -652,12 +574,12 @@ impl CommonEntityTrait for Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::SpawnEntity::PACKET_ID,
 				crate::packets::clientbound::play::SpawnEntity {
-					entity_id: self.entity_id,
-					entity_uuid: self.uuid,
+					entity_id: self.common_entity_data.entity_id,
+					entity_uuid: self.common_entity_data.uuid,
 					entity_type: data::entities::get_id_from_name("minecraft:player"),
-					x: self.position.x,
-					y: self.position.y,
-					z: self.position.z,
+					x: self.common_entity_data.position.x,
+					y: self.common_entity_data.position.y,
+					z: self.common_entity_data.position.z,
 					pitch: 0,
 					yaw: 0,
 					head_yaw: 0,
@@ -672,7 +594,7 @@ impl CommonEntityTrait for Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
 				crate::packets::clientbound::play::SetEntityMetadata {
-					entity_id: self.entity_id,
+					entity_id: self.common_entity_data.entity_id,
 					metadata: self.get_metadata(),
 				},
 			);
@@ -681,14 +603,14 @@ impl CommonEntityTrait for Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::SetEquipment::PACKET_ID,
 				crate::packets::clientbound::play::SetEquipment {
-					entity_id: self.entity_id,
+					entity_id: self.common_entity_data.entity_id,
 					equipment: vec![
-						(0, self.inventory[(self.selected_slot + 36) as usize].clone()),
-						(1, self.inventory[45].clone()),
-						(2, self.inventory[8].clone()),
-						(3, self.inventory[7].clone()),
-						(4, self.inventory[6].clone()),
-						(5, self.inventory[5].clone()),
+						(0, self.inventory[(self.selected_slot + 36) as usize].clone().into()),
+						(1, self.inventory[45].clone().into()),
+						(2, self.inventory[8].clone().into()),
+						(3, self.inventory[7].clone().into()),
+						(4, self.inventory[6].clone().into()),
+						(5, self.inventory[5].clone().into()),
 					],
 				},
 			);
@@ -697,7 +619,7 @@ impl CommonEntityTrait for Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::UpdateEntityRotation::PACKET_ID,
 				crate::packets::clientbound::play::UpdateEntityRotation {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					on_ground: player.is_on_ground(dimension, block_state_data),
 					yaw: player.get_yaw_u8(),
 					pitch: player.get_pitch_u8(),
@@ -707,12 +629,11 @@ impl CommonEntityTrait for Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::SetHeadRotation::PACKET_ID,
 				crate::packets::clientbound::play::SetHeadRotation {
-					entity_id: player.entity_id,
+					entity_id: player.common_entity_data.entity_id,
 					head_yaw: player.get_yaw_u8(),
 				},
 			);
 		}
-
 
 		for entity in &dimension.entities {
 			packet_sender.send_packet_to_player(
@@ -731,6 +652,15 @@ impl CommonEntityTrait for Player {
 			);
 		}
 	}
+
+	//(height, width) https://minecraft.wiki/w/Hitbox
+	fn get_hitbox(&self) -> (f64, f64) {
+		return (1.8, 0.6);
+	}
+
+	fn get_eye_height(&self) -> f64 {
+		return 1.62;
+	}
 }
 
 impl Player {
@@ -746,21 +676,16 @@ impl Player {
 		let Ok(mut file) = File::open(Player::get_playerdata_path(uuid)) else {
 			let entity_id = entity_id_manager.get_new();
 			let player = Self {
-				position: default_spawn_location.into(),
-				last_position: default_spawn_location.into(),
-				velocity: EntityPosition::default(),
 				display_name,
-				uuid,
 				peer_socket_address,
 				connection_stream,
-				entity_id,
 				waiting_for_confirm_teleportation: false,
 				current_teleport_id: (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
 					/ (entity_id + 1 + 12345) as u64) as i32, //should probably use random number instead
-				inventory: vec![None; 46],
+				inventory: vec![Slot::default(); 46],
 				selected_slot: 0,
 				opened_inventory_at: None,
-				cursor_item: None,
+				cursor_item: Slot::default(),
 				is_sneaking: false,
 				chat_message_index: 0,
 				gamemode: *default_gamemode,
@@ -768,7 +693,6 @@ impl Player {
 				is_mining: false,
 				health: 20.0,
 				is_dead: false,
-				fall_distance: 0.0,
 				food_level: 20,
 				food_saturation_level: 5.0,
 				food_tick_timer: 0,
@@ -793,6 +717,23 @@ impl Player {
 				loaded_chunks: Vec::new(),
 				portal_cooldown: 0,
 				permission: Permission::Everyone,
+				is_sleeping: false,
+				position_of_bed: None,
+				sleeping_for_ticks: 0,
+				container_click_state_id: 0,
+				common_entity_data: CommonEntity {
+					position: default_spawn_location.into(),
+					last_position: default_spawn_location.into(),
+					velocity: EntityPosition::default(),
+					uuid,
+					entity_id,
+					fall_distance: 0.0,
+					collision_shape: CollisionShape::new_from_cuboid(
+						Cuboid { x1: -0.3, y1: 0.0, z1: -0.3, x2: 0.3, y2: 1.8, z2: 0.3 },
+						default_spawn_location.into(),
+					),
+					..Default::default()
+				},
 			};
 
 			return player;
@@ -807,60 +748,35 @@ impl Player {
 
 		let player_data = crate::deserialize::nbt_disk(&mut file_content).unwrap();
 
-		let mut inventory = vec![None; 46];
+		let mut inventory = vec![Slot::default(); 46];
 		player_data.get_child("Inventory").unwrap().as_list().iter().for_each(|x| {
 			let slot_index = x.get_child("Slot").unwrap().as_byte() as usize;
 			let count = x.get_child("count").unwrap().as_int();
 			if count > 0 {
-				inventory[slot_index] = Some(Slot {
-					count,
-					id: data::items::get_item_id_by_name(x.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				});
+				inventory[slot_index] = Slot::new_from_name(x.get_child("id").unwrap().as_string(), count as u8).unwrap();
 			}
 		});
 
 		if let Some(equipment) = player_data.get_child("equipment") {
 			if let Some(head) = equipment.get_child("head") {
-				inventory[5] = Some(Slot {
-					count: head.get_child("count").unwrap().as_int(),
-					id: data::items::get_item_id_by_name(head.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				})
+				inventory[5] =
+					Slot::new_from_name(head.get_child("id").unwrap().as_string(), head.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 			if let Some(chest) = equipment.get_child("chest") {
-				inventory[6] = Some(Slot {
-					count: chest.get_child("count").unwrap().as_int(),
-					id: data::items::get_item_id_by_name(chest.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				})
+				inventory[6] =
+					Slot::new_from_name(chest.get_child("id").unwrap().as_string(), chest.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 			if let Some(legs) = equipment.get_child("legs") {
-				inventory[7] = Some(Slot {
-					count: legs.get_child("count").unwrap().as_int(),
-					id: data::items::get_item_id_by_name(legs.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				})
+				inventory[7] =
+					Slot::new_from_name(legs.get_child("id").unwrap().as_string(), legs.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 			if let Some(feet) = equipment.get_child("feet") {
-				inventory[8] = Some(Slot {
-					count: feet.get_child("count").unwrap().as_int(),
-					id: data::items::get_item_id_by_name(feet.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				})
+				inventory[8] =
+					Slot::new_from_name(feet.get_child("id").unwrap().as_string(), feet.get_child("count").unwrap().as_int() as u8).unwrap()
 			}
 			if let Some(offhand) = equipment.get_child("offhand") {
-				inventory[45] = Some(Slot {
-					count: offhand.get_child("count").unwrap().as_int(),
-					id: data::items::get_item_id_by_name(offhand.get_child("id").unwrap().as_string()).unwrap(),
-					components_to_add: Vec::new(),
-					components_to_remove: Vec::new(),
-				})
+				inventory[45] =
+					Slot::new_from_name(offhand.get_child("id").unwrap().as_string(), offhand.get_child("count").unwrap().as_int() as u8).unwrap();
 			}
 		}
 
@@ -885,34 +801,24 @@ impl Player {
 
 		let entity_id = entity_id_manager.get_new();
 		let permission = permissions::get_permission_from_file(uuid);
+		let entity_position = EntityPosition {
+			x: player_data.get_child("Pos").unwrap().as_list()[0].as_double(),
+			y: player_data.get_child("Pos").unwrap().as_list()[1].as_double(),
+			z: player_data.get_child("Pos").unwrap().as_list()[2].as_double(),
+			yaw: player_data.get_child("Rotation").unwrap().as_list()[0].as_float(),
+			pitch: player_data.get_child("Rotation").unwrap().as_list()[1].as_float(),
+		};
 		let player = Self {
-			position: EntityPosition {
-				x: player_data.get_child("Pos").unwrap().as_list()[0].as_double(),
-				y: player_data.get_child("Pos").unwrap().as_list()[1].as_double(),
-				z: player_data.get_child("Pos").unwrap().as_list()[2].as_double(),
-				yaw: player_data.get_child("Rotation").unwrap().as_list()[0].as_float(),
-				pitch: player_data.get_child("Rotation").unwrap().as_list()[1].as_float(),
-			},
-			last_position: EntityPosition {
-				x: player_data.get_child("Pos").unwrap().as_list()[0].as_double(),
-				y: player_data.get_child("Pos").unwrap().as_list()[1].as_double(),
-				z: player_data.get_child("Pos").unwrap().as_list()[2].as_double(),
-				yaw: player_data.get_child("Rotation").unwrap().as_list()[0].as_float(),
-				pitch: player_data.get_child("Rotation").unwrap().as_list()[1].as_float(),
-			},
-			velocity: EntityPosition::default(),
 			display_name,
-			uuid,
 			peer_socket_address,
 			connection_stream,
-			entity_id,
 			waiting_for_confirm_teleportation: false,
 			current_teleport_id: (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
 				/ (entity_id + 1 + 12345) as u64) as i32, //should probably use random number instead
 			inventory,
 			selected_slot: player_data.get_child("SelectedItemSlot").unwrap().as_int() as u8,
 			opened_inventory_at: None,
-			cursor_item: None,
+			cursor_item: Slot::default(),
 			is_sneaking: false,
 			chat_message_index: 0,
 			gamemode: parsed_gamemode,
@@ -920,16 +826,17 @@ impl Player {
 			is_mining: false,
 			health: player_data.get_child("Health").unwrap_or(&NbtTag::Float(String::new(), 20.0)).as_float(),
 			is_dead: false,
-			fall_distance: player_data.get_child("fall_distance").unwrap_or(&NbtTag::Double(String::new(), 0.0)).as_double(),
 			food_level: player_data.get_child("foodLevel").unwrap_or(&NbtTag::Int(String::new(), 0)).as_int() as u8,
 			food_saturation_level: player_data.get_child("foodSaturationLevel").unwrap_or(&NbtTag::Float(String::new(), 5.0)).as_float(),
 			food_tick_timer: player_data.get_child("foodTickTimer").unwrap_or(&NbtTag::Int(String::new(), 0)).as_int() as u8,
 			food_exhaustion_level: player_data.get_child("foodExhaustionLevel").unwrap_or(&NbtTag::Float(String::new(), 0.0)).as_float(),
+			sleeping_for_ticks: player_data.get_child("SleepTimer").unwrap_or(&NbtTag::Short(String::new(), 0)).as_short(),
 			last_starvation_ticks_ago: 0,
 			started_eating_ticks_ago: 0,
 			exhaustion_swimming_for_meters: 0.0,
 			exhaustion_sprinting_for_meters: 0.0,
 			is_sprinting: false,
+			container_click_state_id: 0,
 			crafting_table_slots: [
 				Slot::default(),
 				Slot::default(),
@@ -945,31 +852,58 @@ impl Player {
 			loaded_chunks: Vec::new(),
 			portal_cooldown: 0,
 			permission,
+			is_sleeping: false,
+			position_of_bed: None,
+			common_entity_data: CommonEntity {
+				position: entity_position,
+				last_position: EntityPosition {
+					x: player_data.get_child("Pos").unwrap().as_list()[0].as_double(),
+					y: player_data.get_child("Pos").unwrap().as_list()[1].as_double(),
+					z: player_data.get_child("Pos").unwrap().as_list()[2].as_double(),
+					yaw: player_data.get_child("Rotation").unwrap().as_list()[0].as_float(),
+					pitch: player_data.get_child("Rotation").unwrap().as_list()[1].as_float(),
+				},
+				velocity: EntityPosition::default(),
+				uuid,
+				entity_id,
+				fall_distance: player_data.get_child("fall_distance").unwrap_or(&NbtTag::Double(String::new(), 0.0)).as_double(),
+				collision_shape: CollisionShape::new_from_cuboid(
+					Cuboid { x1: -0.3, y1: 0.0, z1: -0.3, x2: 0.3, y2: 1.8, z2: 0.3 },
+					entity_position,
+				),
+				..Default::default()
+			},
 		};
 
 		return player;
 	}
 
 	pub fn save_to_disk(&self) {
-		if !fs::exists(Player::get_playerdata_path(self.uuid).parent().unwrap()).unwrap() {
-			fs::create_dir_all(Player::get_playerdata_path(self.uuid).parent().unwrap()).unwrap();
+		if !fs::exists(Player::get_playerdata_path(self.common_entity_data.uuid).parent().unwrap()).unwrap() {
+			fs::create_dir_all(Player::get_playerdata_path(self.common_entity_data.uuid).parent().unwrap()).unwrap();
 		}
 
-		let mut file =
-			OpenOptions::new().read(true).write(true).truncate(true).create(true).open(Player::get_playerdata_path(self.uuid)).unwrap();
+		let mut file = OpenOptions::new()
+			.read(true)
+			.write(true)
+			.truncate(true)
+			.create(true)
+			.open(Player::get_playerdata_path(self.common_entity_data.uuid))
+			.unwrap();
 
-		let empty_slot = Slot {
-			count: 0,
-			id: 0,
-			components_to_add: Vec::new(),
-			components_to_remove: Vec::new(),
-		};
 		let player_data = NbtTag::Root(vec![
 			NbtTag::List(
 				"Pos".to_string(),
-				vec![NbtListTag::Double(self.position.x), NbtListTag::Double(self.position.y), NbtListTag::Double(self.position.z)],
+				vec![
+					NbtListTag::Double(self.common_entity_data.position.x),
+					NbtListTag::Double(self.common_entity_data.position.y),
+					NbtListTag::Double(self.common_entity_data.position.z),
+				],
 			),
-			NbtTag::List("Rotation".to_string(), vec![NbtListTag::Float(self.position.yaw), NbtListTag::Float(self.position.pitch)]),
+			NbtTag::List(
+				"Rotation".to_string(),
+				vec![NbtListTag::Float(self.common_entity_data.position.yaw), NbtListTag::Float(self.common_entity_data.position.pitch)],
+			),
 			NbtTag::Int("SelectedItemSlot".to_string(), self.selected_slot as i32),
 			NbtTag::Int("playerGameType".to_string(), self.gamemode as i32),
 			NbtTag::Float("Health".to_string(), self.health),
@@ -977,7 +911,8 @@ impl Player {
 			NbtTag::Int("foodLevel".to_string(), self.food_level as i32),
 			NbtTag::Float("foodSaturationLevel".to_string(), self.food_saturation_level),
 			NbtTag::Int("foodTickTimer".to_string(), self.food_tick_timer as i32),
-			NbtTag::Double("fall_distance".to_string(), self.fall_distance),
+			NbtTag::Double("fall_distance".to_string(), self.common_entity_data.fall_distance),
+			NbtTag::Short("SleepTimer".to_string(), self.sleeping_for_ticks),
 			NbtTag::String("Dimension".to_string(), self.get_dimension().to_string()),
 			NbtTag::List(
 				"Inventory".to_string(),
@@ -985,13 +920,12 @@ impl Player {
 					.inventory
 					.iter()
 					.enumerate()
-					.filter(|x| x.0 >= 9)
-					.filter(|x| x.1.is_some())
-					.map(|x| {
+					.filter(|(slot_index, slot)| *slot_index >= 9 && !slot.is_empty())
+					.map(|(slot_index, slot)| {
 						NbtListTag::TagCompound(vec![
-							NbtTag::Byte("Slot".to_string(), x.0 as u8),
-							NbtTag::Int("count".to_string(), x.1.as_ref().unwrap().count),
-							NbtTag::String("id".to_string(), data::items::get_item_name_by_id(x.1.as_ref().unwrap().id).unwrap().to_string()),
+							NbtTag::Byte("Slot".to_string(), slot_index as u8),
+							NbtTag::Int("count".to_string(), slot.get_count() as i32),
+							NbtTag::String("id".to_string(), slot.get_item_name().to_string()),
 						])
 					})
 					.collect(),
@@ -1002,51 +936,36 @@ impl Player {
 					NbtTag::TagCompound(
 						"head".to_string(),
 						vec![
-							NbtTag::Int("count".to_string(), self.inventory[5].as_ref().unwrap_or(&empty_slot).count),
-							NbtTag::String(
-								"id".to_string(),
-								data::items::get_item_name_by_id(self.inventory[5].as_ref().unwrap_or(&empty_slot).id).unwrap().to_string(),
-							),
+							NbtTag::Int("count".to_string(), self.inventory[5].get_count() as i32),
+							NbtTag::String("id".to_string(), self.inventory[5].get_item_name().to_string()),
 						],
 					),
 					NbtTag::TagCompound(
 						"chest".to_string(),
 						vec![
-							NbtTag::Int("count".to_string(), self.inventory[6].as_ref().unwrap_or(&empty_slot).count),
-							NbtTag::String(
-								"id".to_string(),
-								data::items::get_item_name_by_id(self.inventory[6].as_ref().unwrap_or(&empty_slot).id).unwrap().to_string(),
-							),
+							NbtTag::Int("count".to_string(), self.inventory[6].get_count() as i32),
+							NbtTag::String("id".to_string(), self.inventory[6].get_item_name().to_string()),
 						],
 					),
 					NbtTag::TagCompound(
 						"legs".to_string(),
 						vec![
-							NbtTag::Int("count".to_string(), self.inventory[7].as_ref().unwrap_or(&empty_slot).count),
-							NbtTag::String(
-								"id".to_string(),
-								data::items::get_item_name_by_id(self.inventory[7].as_ref().unwrap_or(&empty_slot).id).unwrap().to_string(),
-							),
+							NbtTag::Int("count".to_string(), self.inventory[7].get_count() as i32),
+							NbtTag::String("id".to_string(), self.inventory[7].get_item_name().to_string()),
 						],
 					),
 					NbtTag::TagCompound(
 						"feet".to_string(),
 						vec![
-							NbtTag::Int("count".to_string(), self.inventory[8].as_ref().unwrap_or(&empty_slot).count),
-							NbtTag::String(
-								"id".to_string(),
-								data::items::get_item_name_by_id(self.inventory[8].as_ref().unwrap_or(&empty_slot).id).unwrap().to_string(),
-							),
+							NbtTag::Int("count".to_string(), self.inventory[8].get_count() as i32),
+							NbtTag::String("id".to_string(), self.inventory[8].get_item_name().to_string()),
 						],
 					),
 					NbtTag::TagCompound(
 						"offhand".to_string(),
 						vec![
-							NbtTag::Int("count".to_string(), self.inventory[45].as_ref().unwrap_or(&empty_slot).count),
-							NbtTag::String(
-								"id".to_string(),
-								data::items::get_item_name_by_id(self.inventory[45].as_ref().unwrap_or(&empty_slot).id).unwrap().to_string(),
-							),
+							NbtTag::Int("count".to_string(), self.inventory[45].get_count() as i32),
+							NbtTag::String("id".to_string(), self.inventory[45].get_item_name().to_string()),
 						],
 					),
 				],
@@ -1061,16 +980,16 @@ impl Player {
 		file.flush().unwrap();
 	}
 
-	pub fn get_held_item(&self, main_hand: bool) -> Option<&Slot> {
+	pub fn get_held_item(&self, main_hand: bool) -> &Slot {
 		if main_hand {
-			return self.inventory.get(36 + self.selected_slot as usize).unwrap().as_ref();
+			return self.inventory.get(36 + self.selected_slot as usize).unwrap();
 		} else {
-			return self.inventory.get(45).unwrap().as_ref();
+			return self.inventory.get(45).unwrap();
 		}
 	}
 
 	pub fn get_looking_cardinal_direction(&self) -> CardinalDirection {
-		let yaw = self.position.yaw;
+		let yaw = self.common_entity_data.position.yaw;
 		let cardinal_direction: CardinalDirection;
 		if yaw >= 0.0 {
 			if (135.0..225.0).contains(&yaw) {
@@ -1099,37 +1018,26 @@ impl Player {
 		x: f64,
 		y: f64,
 		z: f64,
-		dimension: &mut Dimension,
+		dimension: &Dimension,
 		packet_sender: &PacketSender,
 	) -> Result<EntityPosition, Box<dyn Error>> {
-		let old_x = self.position.x;
-		let old_z = self.position.z;
+		let old_x = self.common_entity_data.position.x;
+		let old_z = self.common_entity_data.position.z;
 
-		self.position.x = x;
-		self.position.y = y;
-		self.position.z = z;
+		self.common_entity_data.position.x = x;
+		self.common_entity_data.position.y = y;
+		self.common_entity_data.position.z = z;
 
-		let old_chunk_position = BlockPosition {
-			x: old_x as i32,
-			y: 0,
-			z: old_z as i32,
-		}
-		.convert_to_coordinates_of_chunk();
-		let new_chunk_position = BlockPosition {
-			x: self.position.x as i32,
-			y: 0,
-			z: self.position.z as i32,
-		}
-		.convert_to_coordinates_of_chunk();
+		let old_chunk_position = BlockPosition { x: old_x as i32, y: 0, z: old_z as i32 }.convert_to_coordinates_of_chunk();
+		let new_chunk_position =
+			BlockPosition { x: self.common_entity_data.position.x as i32, y: 0, z: self.common_entity_data.position.z as i32 }
+				.convert_to_coordinates_of_chunk();
 
 		if old_chunk_position != new_chunk_position {
 			packet_sender.send_packet_to_player(
 				&self.peer_socket_address,
 				crate::packets::clientbound::play::SetCenterChunk::PACKET_ID,
-				crate::packets::clientbound::play::SetCenterChunk {
-					chunk_x: new_chunk_position.x,
-					chunk_z: new_chunk_position.z,
-				},
+				crate::packets::clientbound::play::SetCenterChunk { chunk_x: new_chunk_position.x, chunk_z: new_chunk_position.z },
 			);
 
 			let old_chunk_coords = self.loaded_chunks.clone();
@@ -1154,15 +1062,11 @@ impl Player {
 				packet_sender.send_packet_to_player(
 					&self.peer_socket_address,
 					crate::packets::clientbound::play::UnloadChunk::PACKET_ID,
-					crate::packets::clientbound::play::UnloadChunk {
-						z: chunk_coords.1,
-						x: chunk_coords.0,
-					},
+					crate::packets::clientbound::play::UnloadChunk { z: chunk_coords.1, x: chunk_coords.0 },
 				);
 			}
 			self.loaded_chunks.retain(|x| !chunks_to_unload.contains(x));
 		}
-
 
 		return Ok(self.get_position());
 	}
@@ -1173,22 +1077,22 @@ impl Player {
 		dimension: &mut Dimension,
 		packet_sender: &PacketSender,
 	) -> Result<EntityPosition, Box<dyn Error>> {
-		self.position.yaw = new_position.yaw;
-		self.position.pitch = new_position.pitch;
+		self.common_entity_data.position.yaw = new_position.yaw;
+		self.common_entity_data.position.pitch = new_position.pitch;
 		self.new_position(new_position.x, new_position.y, new_position.z, dimension, packet_sender)?;
 
 		return Ok(self.get_position());
 	}
 
 	pub fn new_rotation(&mut self, yaw: f32, pitch: f32) -> EntityPosition {
-		self.position.yaw = yaw;
-		self.position.pitch = pitch;
+		self.common_entity_data.position.yaw = yaw;
+		self.common_entity_data.position.pitch = pitch;
 
 		return self.get_position();
 	}
 
 	pub fn get_pitch(&self) -> f32 {
-		return self.position.pitch;
+		return self.common_entity_data.position.pitch;
 	}
 
 	pub fn send_chunk(
@@ -1202,15 +1106,12 @@ impl Player {
 			return Ok(());
 		}
 
-		let chunk = dimension.get_chunk_from_chunk_position(BlockPosition {
-			x: chunk_x,
-			y: 0,
-			z: chunk_z,
-		});
+		let chunk = dimension.get_chunk_from_chunk_position(BlockPosition { x: chunk_x, y: 0, z: chunk_z });
 		let chunk = if let Some(chunk) = chunk {
 			chunk
 		} else {
 			dimension.chunks_loading_sender.send((chunk_x, chunk_z)).unwrap();
+			self.loaded_chunks.retain(|x| x.0 != chunk_x && x.1 != chunk_z);
 			return Ok(());
 		};
 		let all_chunk_sections = &chunk.sections;
@@ -1332,38 +1233,42 @@ impl Player {
 	pub fn set_selected_slot(&mut self, slot: u8, players: &[Player], packet_sender: &PacketSender) {
 		self.selected_slot = slot;
 
-		players.iter().filter(|x| x.get_dimension() == self.get_dimension()).filter(|x| x.uuid != self.uuid).for_each(|x| {
-			packet_sender.send_packet_to_player(
-				&x.peer_socket_address,
-				crate::packets::clientbound::play::SetEquipment::PACKET_ID,
-				crate::packets::clientbound::play::SetEquipment {
-					entity_id: self.entity_id,
-					equipment: vec![(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone())],
-				},
-			);
-		});
+		players
+			.iter()
+			.filter(|x| x.get_dimension() == self.get_dimension())
+			.filter(|x| x.common_entity_data.uuid != self.common_entity_data.uuid)
+			.for_each(|x| {
+				packet_sender.send_packet_to_player(
+					&x.peer_socket_address,
+					crate::packets::clientbound::play::SetEquipment::PACKET_ID,
+					crate::packets::clientbound::play::SetEquipment {
+						entity_id: self.common_entity_data.entity_id,
+						equipment: vec![(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone().into())],
+					},
+				);
+			});
 	}
 
-	pub fn get_inventory(&self) -> &Vec<Option<Slot>> {
+	pub fn get_inventory(&self) -> &Vec<Slot> {
 		return &self.inventory;
 	}
 
-	pub fn set_selected_inventory_slot(&mut self, item: Option<Slot>, players: &[Player], packet_sender: &PacketSender) {
+	pub fn set_selected_inventory_slot(&mut self, item: Slot, players: &[Player], packet_sender: &PacketSender) {
 		self.set_inventory_slot(self.get_selected_slot() + 36, item, players, packet_sender);
 	}
 
-	pub fn get_selected_inventory_slot(&self) -> &Option<Slot> {
+	pub fn get_selected_inventory_slot(&self) -> &Slot {
 		return &self.get_inventory()[(self.get_selected_slot() + 36) as usize];
 	}
 
-	pub fn set_inventory_slot(&mut self, slot: u8, item: Option<Slot>, players: &[Player], packet_sender: &PacketSender) {
+	pub fn set_inventory_slot(&mut self, slot: u8, item: Slot, players: &[Player], packet_sender: &PacketSender) {
 		self.inventory[slot as usize] = item.clone();
 
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::SetPlayerInventorySlot::PACKET_ID,
 			crate::packets::clientbound::play::SetPlayerInventorySlot {
-				slot_data: self.get_inventory()[(self.get_selected_slot() + 36) as usize].clone(),
+				slot_data: self.get_inventory()[(self.get_selected_slot() + 36) as usize].clone().into(),
 				slot: (self.get_selected_slot()) as i32,
 			},
 		);
@@ -1372,16 +1277,21 @@ impl Player {
 			return;
 		}
 
-		players.iter().filter(|x| x.uuid != self.uuid).for_each(|x| {
-			let mut equipment: Vec<(u8, Option<Slot>)> = vec![(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone())];
+		if [5, 6, 7, 8].contains(&slot) {
+			self.send_armor_points(packet_sender);
+		}
+
+		players.iter().filter(|x| x.common_entity_data.uuid != self.common_entity_data.uuid).for_each(|x| {
+			let mut equipment: Vec<(u8, Option<ProtocolSlot>)> =
+				vec![(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone().into())];
 
 			if [5, 6, 7, 8, 45].contains(&slot) {
 				equipment.push(match slot {
-					5 => (5, item.clone()),
-					6 => (4, item.clone()),
-					7 => (3, item.clone()),
-					8 => (2, item.clone()),
-					45 => (1, item.clone()),
+					5 => (5, item.clone().into()),
+					6 => (4, item.clone().into()),
+					7 => (3, item.clone().into()),
+					8 => (2, item.clone().into()),
+					45 => (1, item.clone().into()),
 					_ => panic!(""),
 				});
 			};
@@ -1389,50 +1299,35 @@ impl Player {
 			packet_sender.send_packet_to_player(
 				&x.peer_socket_address,
 				crate::packets::clientbound::play::SetEquipment::PACKET_ID,
-				crate::packets::clientbound::play::SetEquipment {
-					entity_id: self.entity_id,
-					equipment,
-				},
+				crate::packets::clientbound::play::SetEquipment { entity_id: self.common_entity_data.entity_id, equipment },
 			);
 		});
 	}
 
-	pub fn set_inventory_and_inform_client(&mut self, items: Vec<Option<Slot>>, players: &[Player], packet_sender: &PacketSender) {
+	pub fn set_inventory_and_inform_client(&mut self, items: Vec<Slot>, players: &[Player], packet_sender: &PacketSender) {
 		self.set_inventory_and_dont_inform_client(items);
+		self.send_container_content_data(packet_sender, 0, self.inventory.clone(), self.cursor_item.clone());
+		self.send_armor_points(packet_sender);
 
-		packet_sender.send_packet_to_player(
-			&self.peer_socket_address,
-			crate::packets::clientbound::play::SetContainerContent::PACKET_ID,
-			crate::packets::clientbound::play::SetContainerContent {
-				window_id: 0,
-				state_id: 1,
-				slot_data: self.inventory.clone(),
-				carried_item: self.cursor_item.clone(),
-			},
-		);
-
-		players.iter().filter(|x| x.uuid != self.uuid).for_each(|x| {
-			let equipment: Vec<(u8, Option<Slot>)> = vec![
-				(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone()),
-				(1, self.inventory[45].clone()),
-				(2, self.inventory[8].clone()),
-				(3, self.inventory[7].clone()),
-				(4, self.inventory[6].clone()),
-				(5, self.inventory[5].clone()),
+		players.iter().filter(|x| x.common_entity_data.uuid != self.common_entity_data.uuid).for_each(|x| {
+			let equipment: Vec<(u8, Option<ProtocolSlot>)> = vec![
+				(0, self.inventory[(self.get_selected_slot() + 36) as usize].clone().into()),
+				(1, self.inventory[45].clone().into()),
+				(2, self.inventory[8].clone().into()),
+				(3, self.inventory[7].clone().into()),
+				(4, self.inventory[6].clone().into()),
+				(5, self.inventory[5].clone().into()),
 			];
 
 			packet_sender.send_packet_to_player(
 				&x.peer_socket_address,
 				crate::packets::clientbound::play::SetEquipment::PACKET_ID,
-				crate::packets::clientbound::play::SetEquipment {
-					entity_id: self.entity_id,
-					equipment,
-				},
+				crate::packets::clientbound::play::SetEquipment { entity_id: self.common_entity_data.entity_id, equipment },
 			);
 		});
 	}
 
-	pub fn set_inventory_and_dont_inform_client(&mut self, items: Vec<Option<Slot>>) {
+	pub fn set_inventory_and_dont_inform_client(&mut self, items: Vec<Slot>) {
 		self.inventory = items.clone();
 	}
 
@@ -1455,16 +1350,7 @@ impl Player {
 
 		self.opened_inventory_at = Some(location);
 		if let Some(block_entity) = dimension.get_chunk_from_position(location).unwrap().try_get_block_entity(location) {
-			packet_sender.send_packet_to_player(
-				&self.peer_socket_address,
-				crate::packets::clientbound::play::SetContainerContent::PACKET_ID,
-				crate::packets::clientbound::play::SetContainerContent {
-					window_id: 1,
-					state_id: 1,
-					slot_data: block_entity.get_contained_items_owned().into_iter().map(Into::into).collect(),
-					carried_item: None,
-				},
-			);
+			self.send_container_content_data(packet_sender, 1, block_entity.get_contained_items_owned(), Slot::default());
 		};
 	}
 
@@ -1474,9 +1360,7 @@ impl Player {
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::CloseContainer::PACKET_ID,
-			crate::packets::clientbound::play::CloseContainer {
-				window_id: 1,
-			},
+			crate::packets::clientbound::play::CloseContainer { window_id: 1 },
 		);
 
 		return Ok(());
@@ -1511,7 +1395,7 @@ impl Player {
 		self.is_sneaking = is_sneaking;
 
 		for player in players {
-			if player.uuid == self.uuid {
+			if player.common_entity_data.uuid == self.common_entity_data.uuid {
 				continue;
 			}
 
@@ -1519,25 +1403,21 @@ impl Player {
 				&player.peer_socket_address,
 				crate::packets::clientbound::play::SetEntityMetadata::PACKET_ID,
 				crate::packets::clientbound::play::SetEntityMetadata {
-					entity_id: self.entity_id,
-					metadata: vec![EntityMetadata {
-						index: 6,
-						value: EntityMetadataValue::Pose(if self.is_sneaking { 5 } else { 0 }),
-					}],
+					entity_id: self.common_entity_data.entity_id,
+					metadata: vec![EntityMetadata { index: 6, value: EntityMetadataValue::Pose(if self.is_sneaking { 5 } else { 0 }) }],
 				},
 			);
 		}
 	}
 
-
 	/// updates the permission of the player
 	/// It doesn't update the autocompletion of the client, so please send the `lib::packets::clientbound::play::Commands` after it
 	pub fn set_permission(&mut self, permission: Permission) {
 		if permission == Permission::Everyone {
-			permissions::remove_permission_from_file(self.uuid);
+			permissions::remove_permission_from_file(self.common_entity_data.uuid);
 		} else {
 			permissions::add_permission_in_file(OpsItem {
-				uuid: self.uuid,
+				uuid: self.common_entity_data.uuid,
 				name: self.display_name.clone(),
 				level: permission.into(),
 				bypasses_player_limit: false,
@@ -1547,7 +1427,7 @@ impl Player {
 	}
 
 	pub fn get_position(&self) -> EntityPosition {
-		return self.position;
+		return self.common_entity_data.position;
 	}
 
 	pub fn set_gamemode(&mut self, gamemode: Gamemode, players: &[Player], packet_sender: &PacketSender) -> Result<(), Box<dyn Error>> {
@@ -1556,10 +1436,7 @@ impl Player {
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::GameEvent::PACKET_ID,
-			crate::packets::clientbound::play::GameEvent {
-				event: 3,
-				value: self.gamemode as u8 as f32,
-			},
+			crate::packets::clientbound::play::GameEvent { event: 3, value: self.gamemode as u8 as f32 },
 		);
 
 		packet_sender.send_packet_to_everyone_in_dimension(
@@ -1568,7 +1445,7 @@ impl Player {
 			crate::packets::clientbound::play::PlayerInfoUpdate::PACKET_ID,
 			crate::packets::clientbound::play::PlayerInfoUpdate {
 				actions: 0x04,
-				players: vec![(self.uuid, vec![PlayerAction::UpdateGameMode(self.gamemode as u8 as i32)])],
+				players: vec![(self.common_entity_data.uuid, vec![PlayerAction::UpdateGameMode(self.gamemode as u8 as i32)])],
 			},
 		);
 
@@ -1601,7 +1478,6 @@ impl Player {
 		return self.is_mining;
 	}
 
-
 	pub fn add_item_to_inventory(&mut self, slot: Slot, players: &[Player], packet_sender: &PacketSender) -> bool {
 		let slot_indecies = [
 			36, 37, 38, 39, 40, 41, 42, 43, 44, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
@@ -1613,25 +1489,31 @@ impl Player {
 
 		//first check if we can stack up an existing slot
 		for slot_index in slot_indecies {
-			#[allow(clippy::collapsible_if)]
-			if let Some(inventory_slot) = &mut inventory[slot_index] {
-				if inventory_slot.id == slot.id
-					&& inventory_slot.count
-						< data::items::get_items().get(data::items::get_item_name_by_id(inventory_slot.id).unwrap()).unwrap().max_stack_size as i32
-				{
-					inventory_slot.count += 1;
-					inventory_updated = true;
+			if !inventory[slot_index].is_empty()
+				&& inventory[slot_index].get_item_id() == slot.get_item_id()
+				&& inventory[slot_index].get_count() < inventory[slot_index].get_max_stack_size()
+			{
+				let Ok(overflow) = inventory[slot_index].add_count_mut_with_overflow(slot.get_count()) else {
+					println!(
+						"Player::add_item_to_inventory got an error trying to inventory[slot_index].add_count_mut_with_overflow. slot was {slot:?}"
+					);
+					return false;
+				};
+				inventory_updated = true;
 
-					break;
+				if !overflow.is_empty() {
+					self.add_item_to_inventory(overflow, players, packet_sender);
 				}
+
+				break;
 			}
 		}
 
 		//if the player doesnt have the item in its inventory, put it in the first free slot
 		if !inventory_updated {
 			for slot_index in slot_indecies {
-				if inventory[slot_index].as_ref().is_some_and(|x| x.count == 0) || inventory[slot_index].is_none() {
-					inventory[slot_index] = Some(slot.clone());
+				if inventory[slot_index].is_empty() {
+					inventory[slot_index] = slot;
 					inventory_updated = true;
 					break;
 				}
@@ -1651,13 +1533,15 @@ impl Player {
 			return false;
 		}
 
-		let inventory_updated = self.add_item_to_inventory(item.clone(), players, packet_sender);
+		let pickup_item_count = item.get_count() as i32;
+
+		let inventory_updated = self.add_item_to_inventory(item, players, packet_sender);
 
 		if inventory_updated {
 			let pickup_item_packet = crate::packets::clientbound::play::PickupItem {
 				collected_entity_id: item_entity_id,
-				collector_entity_id: self.entity_id,
-				pickup_item_count: item.count,
+				collector_entity_id: self.common_entity_data.entity_id,
+				pickup_item_count,
 			};
 
 			packet_sender.send_packet_to_everyone_in_dimension(
@@ -1678,7 +1562,7 @@ impl Player {
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::CombatDeath::PACKET_ID,
 			crate::packets::clientbound::play::CombatDeath {
-				player_id: self.entity_id,
+				player_id: self.common_entity_data.entity_id,
 				message: NbtTag::Root(vec![
 					NbtTag::String("type".to_string(), "text".to_string()),
 					NbtTag::String("text".to_string(), "haha you dieded".to_string()),
@@ -1686,42 +1570,56 @@ impl Player {
 			},
 		);
 
+		packet_sender.send_packet_to_everyone(
+			players,
+			crate::packets::clientbound::play::SystemChatMessage::PACKET_ID,
+			crate::packets::clientbound::play::SystemChatMessage {
+				content: NbtTag::Root(vec![
+					NbtTag::String("type".to_string(), "text".to_string()),
+					NbtTag::String("text".to_string(), format!("{} has died", self.display_name)),
+				]),
+				overlay: false,
+			},
+		);
+
 		let mut entities_to_summon: Vec<Entity> = Vec::new();
 
 		if self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure {
 			for slot in &self.inventory {
-				if slot.as_ref().is_some_and(|x| x.count > 0) {
+				if !slot.is_empty() {
 					let new_entity = crate::entity::ItemEntity {
 						common: CommonEntity {
 							position: self.get_position(),
 							velocity: EntityPosition::default(),
 							uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 							entity_id: entity_id_manager.get_new(),
+							collision_shape: CollisionShape::new_from_cuboid(
+								Cuboid { x1: -0.5, y1: 0.0, z1: -0.5, x2: 0.5, y2: 0.5, z2: 0.5 },
+								self.get_position(),
+							),
 							..Default::default()
 						},
 						age: 0,
 						health: 5,
-						item: slot.clone().unwrap(),
-						owner: self.uuid,
+						item: slot.clone(),
+						owner: self.common_entity_data.uuid,
 						pickup_delay: 0,
-						thrower: self.uuid,
+						thrower: self.common_entity_data.uuid,
 					};
 
 					entities_to_summon.push(Entity::Item(new_entity));
 				}
 			}
 
-			players.iter().filter(|x| x.uuid != self.uuid).for_each(|x| {
+			players.iter().filter(|x| x.common_entity_data.uuid != self.common_entity_data.uuid).for_each(|x| {
 				packet_sender.send_packet_to_player(
 					&x.peer_socket_address,
 					crate::packets::clientbound::play::RemoveEntities::PACKET_ID,
-					crate::packets::clientbound::play::RemoveEntities {
-						entity_ids: vec![self.entity_id],
-					},
+					crate::packets::clientbound::play::RemoveEntities { entity_ids: vec![self.common_entity_data.entity_id] },
 				);
 			});
 
-			self.inventory = vec![None; 46];
+			self.inventory = vec![Slot::default(); 46];
 		}
 
 		return entities_to_summon;
@@ -1738,8 +1636,8 @@ impl Player {
 		self.food_level = 20;
 		self.food_exhaustion_level = 0.0;
 		self.food_saturation_level = 5.0;
-		self.fall_distance = 0.0;
-		self.last_position = default_spawn_location.into();
+		self.common_entity_data.fall_distance = 0.0;
+		self.common_entity_data.last_position = default_spawn_location.into();
 
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
@@ -1781,8 +1679,8 @@ impl Player {
 					other_peer_addr,
 					crate::packets::clientbound::play::SpawnEntity::PACKET_ID,
 					crate::packets::clientbound::play::SpawnEntity {
-						entity_id: self.entity_id,
-						entity_uuid: self.uuid,
+						entity_id: self.common_entity_data.entity_id,
+						entity_uuid: self.common_entity_data.uuid,
 						entity_type: data::entities::get_id_from_name("minecraft:player"),
 						x: self.get_position().x,
 						y: self.get_position().y,
@@ -1803,7 +1701,7 @@ impl Player {
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::EntityEvent::PACKET_ID,
 			crate::packets::clientbound::play::EntityEvent {
-				entity_id: self.entity_id,
+				entity_id: self.common_entity_data.entity_id,
 				entity_status: permissions::calculate_level_for_protocol(self.permission),
 			},
 		);
@@ -1828,24 +1726,13 @@ impl Player {
 		packet_sender.send_packet_to_player(
 			&self.peer_socket_address,
 			crate::packets::clientbound::play::GameEvent::PACKET_ID,
-			crate::packets::clientbound::play::GameEvent {
-				event: 13,
-				value: 0.0,
-			},
+			crate::packets::clientbound::play::GameEvent { event: 13, value: 0.0 },
 		);
 
 		self.is_dead = false;
 
-		packet_sender.send_packet_to_player(
-			&self.peer_socket_address,
-			crate::packets::clientbound::play::SetContainerContent::PACKET_ID,
-			crate::packets::clientbound::play::SetContainerContent {
-				window_id: 0,
-				state_id: 1,
-				slot_data: self.get_inventory().clone(),
-				carried_item: None,
-			},
-		);
+		self.send_container_content_data(packet_sender, 0, self.get_inventory().clone(), Slot::default());
+		self.send_armor_points(packet_sender);
 	}
 
 	pub fn get_health(&self) -> f32 {
@@ -1905,5 +1792,248 @@ impl Player {
 
 	pub fn get_dimension(&self) -> &str {
 		return &self.dimension;
+	}
+
+	pub fn get_is_sleeping(&self) -> bool {
+		return self.is_sleeping;
+	}
+
+	pub fn set_is_sleeping(
+		&mut self,
+		players: &[Player],
+		packet_sender: &PacketSender,
+		is_sleeping: bool,
+		position_of_bed: Option<BlockPosition>,
+		dimension: &Dimension,
+	) -> Result<(), Box<dyn Error>> {
+		if self.is_sleeping == is_sleeping {
+			return Ok(());
+		}
+
+		if !is_sleeping {
+			self.sleeping_for_ticks = 0;
+		}
+
+		self.position_of_bed = position_of_bed;
+
+		if is_sleeping && let Some(position_of_bed) = position_of_bed {
+			self.new_position(position_of_bed.x as f64, position_of_bed.y as f64, position_of_bed.z as f64, dimension, packet_sender)?;
+		} else if !is_sleeping {
+			self.new_position(
+				self.common_entity_data.position.x,
+				self.common_entity_data.position.y,
+				self.common_entity_data.position.z,
+				dimension,
+				packet_sender,
+			)?;
+		};
+
+		self.is_sleeping = is_sleeping;
+
+		packet_sender.send_packet_to_player(
+			&self.peer_socket_address,
+			crate::packets::clientbound::play::SynchronizePlayerPosition::PACKET_ID,
+			crate::packets::clientbound::play::SynchronizePlayerPosition {
+				teleport_id: self.current_teleport_id,
+				x: self.get_position().x,
+				y: self.get_position().y,
+				z: self.get_position().z,
+				velocity_x: 0.0,
+				velocity_y: 0.0,
+				velocity_z: 0.0,
+				yaw: self.get_position().yaw,
+				pitch: self.get_position().pitch,
+				flags: 0,
+			},
+		);
+
+		packet_sender.send_packet_to_everyone_in_dimension(
+			players,
+			&self.dimension,
+			crate::packets::clientbound::play::TeleportEntity::PACKET_ID,
+			crate::packets::clientbound::play::TeleportEntity {
+				entity_id: self.common_entity_data.entity_id,
+				x: self.get_position().x,
+				y: self.get_position().y,
+				z: self.get_position().z,
+				velocity_x: 0.0,
+				velocity_y: 0.0,
+				velocity_z: 0.0,
+				yaw: self.get_position().yaw,
+				pitch: self.get_position().pitch,
+				on_ground: true,
+			},
+		);
+
+		self.resend_metadata_to_players(players, packet_sender, &self.dimension);
+
+		if !self.is_sleeping {
+			packet_sender.send_packet_to_everyone_in_dimension(
+				players,
+				&self.dimension,
+				crate::packets::clientbound::play::EntityAnimation::PACKET_ID,
+				crate::packets::clientbound::play::EntityAnimation { entity_id: self.common_entity_data.entity_id, animation: 2 },
+			);
+		}
+
+		return Ok(());
+	}
+
+	pub fn get_sleeping_for_ticks(&self) -> i16 {
+		return self.sleeping_for_ticks;
+	}
+
+	pub fn get_armor_points(&self) -> u8 {
+		let mut armor_points = 0;
+
+		let head = &self.inventory[5];
+		let chest = &self.inventory[6];
+		let legs = &self.inventory[7];
+		let feet = &self.inventory[8];
+
+		if !head.is_empty() {
+			match head.get_item_name() {
+				"minecraft:leather_helmet" => armor_points += 1,
+				"minecraft:golden_helmet" => armor_points += 2,
+				"minecraft:copper_helmet" => armor_points += 2,
+				"minecraft:iron_helmet" => armor_points += 2,
+				"minecraft:chainmail_helmet" => armor_points += 2,
+				"minecraft:turtle_helmet" => armor_points += 2,
+				"minecraft:diamond_helmet" => armor_points += 3,
+				"minecraft:netherite_helmet" => armor_points += 3,
+				_ => (),
+			}
+		}
+
+		if !chest.is_empty() {
+			match chest.get_item_name() {
+				"minecraft:leather_chestplate" => armor_points += 3,
+				"minecraft:copper_chestplate" => armor_points += 4,
+				"minecraft:golden_chestplate" => armor_points += 5,
+				"minecraft:chainmail_chestplate" => armor_points += 5,
+				"minecraft:iron_chestplate" => armor_points += 6,
+				"minecraft:diamond_chestplate" => armor_points += 8,
+				"minecraft:netherite_chestplate" => armor_points += 8,
+				_ => (),
+			}
+		}
+
+		if !legs.is_empty() {
+			match legs.get_item_name() {
+				"minecraft:leather_leggings" => armor_points += 2,
+				"minecraft:golden_leggings" => armor_points += 3,
+				"minecraft:copper_leggings" => armor_points += 3,
+				"minecraft:chainmail_leggings" => armor_points += 4,
+				"minecraft:iron_leggings" => armor_points += 5,
+				"minecraft:diamond_leggings" => armor_points += 6,
+				"minecraft:netherite_leggings" => armor_points += 6,
+				_ => (),
+			}
+		}
+
+		if !feet.is_empty() {
+			match feet.get_item_name() {
+				"minecraft:leather_boots" => armor_points += 1,
+				"minecraft:golden_boots" => armor_points += 1,
+				"minecraft:copper_boots" => armor_points += 1,
+				"minecraft:chainmail_boots" => armor_points += 1,
+				"minecraft:iron_boots" => armor_points += 2,
+				"minecraft:diamond_boots" => armor_points += 3,
+				"minecraft:netherite_boots" => armor_points += 3,
+				_ => (),
+			}
+		}
+
+		return armor_points;
+	}
+
+	pub fn get_armor_toughness(&self) -> u8 {
+		let mut armor_toughness = 0;
+
+		let head = &self.inventory[5];
+		let chest = &self.inventory[6];
+		let legs = &self.inventory[7];
+		let feet = &self.inventory[8];
+
+		if !head.is_empty() {
+			match head.get_item_name() {
+				"minecraft:diamond_helmet" => armor_toughness += 2,
+				"minecraft:netherite_helmet" => armor_toughness += 3,
+				_ => (),
+			}
+		}
+
+		if !chest.is_empty() {
+			match chest.get_item_name() {
+				"minecraft:diamond_chestplate" => armor_toughness += 2,
+				"minecraft:netherite_chestplate" => armor_toughness += 3,
+				_ => (),
+			}
+		}
+
+		if !legs.is_empty() {
+			match legs.get_item_name() {
+				"minecraft:diamond_leggings" => armor_toughness += 2,
+				"minecraft:netherite_leggings" => armor_toughness += 3,
+				_ => (),
+			}
+		}
+
+		if !feet.is_empty() {
+			match feet.get_item_name() {
+				"minecraft:diamond_boots" => armor_toughness += 2,
+				"minecraft:netherite_boots" => armor_toughness += 3,
+				_ => (),
+			}
+		}
+
+		return armor_toughness;
+	}
+
+	pub fn send_armor_points(&self, packet_sender: &PacketSender) {
+		packet_sender.send_packet_to_player(
+			&self.peer_socket_address,
+			crate::packets::clientbound::play::UpdateAttributes::PACKET_ID,
+			crate::packets::clientbound::play::UpdateAttributes {
+				entity_id: self.common_entity_data.entity_id,
+				properties: vec![crate::packets::clientbound::play::UpdateAttributesProperty {
+					id: 0,
+					value: self.get_armor_points() as f64,
+					modifiers: Vec::new(),
+				}],
+			},
+		);
+	}
+
+	pub fn send_container_slot_data(&mut self, packet_sender: &PacketSender, slot: i16, slot_data: Slot) {
+		self.container_click_state_id += 1;
+		packet_sender.send_packet_to_player(
+			&self.peer_socket_address,
+			crate::packets::clientbound::play::SetContainerSlot::PACKET_ID,
+			crate::packets::clientbound::play::SetContainerSlot {
+				window_id: 1,
+				state_id: self.container_click_state_id,
+				slot,
+				slot_data: slot_data.into(),
+			},
+		);
+	}
+
+	pub fn send_container_content_data(&mut self, packet_sender: &PacketSender, window_id: i32, slot_data: Vec<Slot>, carried_item: Slot) {
+		self.container_click_state_id += 1;
+		packet_sender.send_packet_to_player(
+			&self.peer_socket_address,
+			crate::packets::clientbound::play::SetContainerContent::PACKET_ID,
+			crate::packets::clientbound::play::SetContainerContent {
+				window_id,
+				state_id: self.container_click_state_id,
+				slot_data: slot_data.into_iter().map(|x| x.into()).collect(),
+				carried_item: carried_item.into(),
+			},
+		);
+	}
+
+	pub fn get_container_click_state_id(&self) -> i32 {
+		return self.container_click_state_id;
 	}
 }

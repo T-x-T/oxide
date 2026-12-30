@@ -38,30 +38,24 @@ impl CommonEntityTrait for Sheep {
 		entity_id_manager: &EntityIdManager,
 		_block_state_data: &HashMap<String, basic_types::blocks::Block>,
 	) -> Vec<EntityTickOutcome> {
-		if held_item.count > 0 && held_item.id == data::items::get_item_id_by_name("minecraft:shears").unwrap() && !self.sheared {
+		if !held_item.is_empty() && held_item.get_item_name() == "minecraft:shears" && !self.sheared {
 			self.sheared = true;
 
 			let mut rng = rng();
 			let wool_drops = rng.random_range(1..=3);
-			let wool_slot = Slot {
-				count: wool_drops,
-				id: data::items::get_item_id_by_name("minecraft:white_wool").unwrap(),
-				components_to_add: Vec::new(),
-				components_to_remove: Vec::new(),
-			};
+			let wool_slot =
+				Slot::new_from_name("minecraft:white_wool", wool_drops).expect("seems like minecraft:white_wool isnt an item anymore");
 
 			let item_entity = ItemEntity {
 				common: CommonEntity {
 					position: self.common.position,
-					velocity: EntityPosition {
-						x: 0.0,
-						y: 1.0,
-						z: 0.0,
-						yaw: 0.0,
-						pitch: 0.0,
-					},
+					velocity: EntityPosition { x: 0.0, y: 1.0, z: 0.0, yaw: 0.0, pitch: 0.0 },
 					uuid: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros(), //TODO: add proper UUID
 					entity_id: entity_id_manager.get_new(),
+					collision_shape: CollisionShape::new_from_cuboid(
+						Cuboid { x1: -0.5, y1: 0.0, z1: -0.5, x2: 0.5, y2: 0.5, z2: 0.5 },
+						self.common.position,
+					),
 					..Default::default()
 				},
 				age: 0,
@@ -108,10 +102,8 @@ impl CommonEntityTrait for Sheep {
 			let mut rng = rng();
 
 			if rng.random_ratio(1, 1000) {
-				let position = BlockPosition {
-					y: self.get_common_entity_data().position.y as i16 - 1,
-					..self.get_common_entity_data().position.into()
-				};
+				let position =
+					BlockPosition { y: self.get_common_entity_data().position.y as i16 - 1, ..self.get_common_entity_data().position.into() };
 				let block = dimension.get_block(position).unwrap_or(0);
 				let grass_block = data::blocks::get_block_from_name("minecraft:grass_block", block_state_data);
 				if block == grass_block.states[grass_block.default_state].id {
@@ -137,15 +129,9 @@ impl CommonEntityTrait for Sheep {
 		let mut output: Vec<EntityMetadata> = Vec::new();
 
 		if self.breedable_mob.age < 0 {
-			output.push(EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(true),
-			})
+			output.push(EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(true) })
 		} else {
-			output.push(EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(false),
-			})
+			output.push(EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(false) })
 		}
 
 		let mut value: u8 = 0;
@@ -153,10 +139,7 @@ impl CommonEntityTrait for Sheep {
 		if self.sheared {
 			value += 0x10;
 		}
-		output.push(EntityMetadata {
-			index: 17,
-			value: EntityMetadataValue::Byte(value),
-		});
+		output.push(EntityMetadata { index: 17, value: EntityMetadataValue::Byte(value) });
 
 		return output;
 	}
@@ -192,6 +175,10 @@ impl CommonEntityTrait for Sheep {
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
 		return (1.3, 0.9);
+	}
+
+	fn get_eye_height(&self) -> f64 {
+		return 1.235;
 	}
 
 	fn get_mob_type(&self) -> MobType {

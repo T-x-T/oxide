@@ -14,11 +14,7 @@ impl CommonEntityTrait for Cow {
 		let mob = CommonMob::from_nbt(extra_nbt.clone());
 		let breedable_mob = BreedableMob::from_nbt(extra_nbt);
 
-		return Self {
-			common: data,
-			mob,
-			breedable_mob,
-		};
+		return Self { common: data, mob, breedable_mob };
 	}
 
 	fn interact(
@@ -32,29 +28,21 @@ impl CommonEntityTrait for Cow {
 		_entity_id_manager: &EntityIdManager,
 		_block_state_data: &HashMap<String, basic_types::blocks::Block>,
 	) -> Vec<EntityTickOutcome> {
-		if held_item.count <= 0 || held_item.id != data::items::get_item_id_by_name("minecraft:bucket").unwrap() {
+		if held_item.is_empty() || held_item.get_item_name() != "minecraft:bucket" {
 			return Vec::new();
 		}
 
-		let player = players.iter_mut().find(|x| x.uuid == player_uuid).unwrap();
+		let player = players.iter_mut().find(|x| x.get_common_entity_data().uuid == player_uuid).unwrap();
 
-		let held_item = player.get_held_item(true).unwrap();
-		if held_item.count > 1 {
-			let slot = Slot {
-				count: held_item.count - 1,
-				..held_item.clone()
-			};
-			player.set_selected_inventory_slot(Some(slot), players_clone, packet_sender);
+		let mut held_item = player.get_held_item(true).clone();
+		if !held_item.is_empty() {
+			held_item.subtract_count_mut(1).unwrap();
+			player.set_selected_inventory_slot(held_item, players_clone, packet_sender);
 		} else {
-			player.set_selected_inventory_slot(None, players_clone, packet_sender);
+			player.set_selected_inventory_slot(Slot::default(), players_clone, packet_sender);
 		}
 
-		let milk_bucket_slot = Slot {
-			count: 1,
-			id: data::items::get_item_id_by_name("minecraft:milk_bucket").unwrap(),
-			components_to_add: Vec::new(),
-			components_to_remove: Vec::new(),
-		};
+		let milk_bucket_slot = Slot::new_from_name("minecraft:milk_bucket", 1).expect("minecraft:milk_bucket isnt an item anymore (???)");
 		player.add_item_to_inventory(milk_bucket_slot, players_clone, packet_sender);
 
 		return Vec::new();
@@ -85,15 +73,9 @@ impl CommonEntityTrait for Cow {
 
 	fn get_metadata(&self) -> Vec<EntityMetadata> {
 		if self.breedable_mob.age < 0 {
-			vec![EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(true),
-			}]
+			vec![EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(true) }]
 		} else {
-			vec![EntityMetadata {
-				index: 16,
-				value: EntityMetadataValue::Boolean(false),
-			}]
+			vec![EntityMetadata { index: 16, value: EntityMetadataValue::Boolean(false) }]
 		}
 	}
 
@@ -128,6 +110,10 @@ impl CommonEntityTrait for Cow {
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
 		return (1.4, 0.9);
+	}
+
+	fn get_eye_height(&self) -> f64 {
+		return 1.3;
 	}
 
 	fn get_mob_type(&self) -> MobType {

@@ -61,6 +61,7 @@ pub fn handle_packet(
 			lib::packets::serverbound::play::ChangeGamemode::PACKET_ID => play::change_gamemode(stream, &mut packet.data),
 			lib::packets::serverbound::play::ClientStatus::PACKET_ID => play::client_status(stream, &mut packet.data),
 			lib::packets::serverbound::play::UseItem::PACKET_ID => play::use_item(stream, &mut packet.data),
+			lib::packets::serverbound::play::PlayerCommand::PACKET_ID => play::player_command(stream, &mut packet.data),
 			_ => Ok(None),
 		},
 		ConnectionState::Transfer => todo!(),
@@ -124,9 +125,7 @@ pub mod status {
 		game.packet_sender.send_packet_to_player(
 			&stream.peer_addr().unwrap(),
 			lib::packets::clientbound::status::PingResponse::PACKET_ID,
-			lib::packets::clientbound::status::PingResponse {
-				timestamp: parsed_packet.timestamp,
-			},
+			lib::packets::clientbound::status::PingResponse { timestamp: parsed_packet.timestamp },
 		);
 
 		return Ok(Some(PacketHandlerAction::DisconnectPlayer(stream.peer_addr()?)));
@@ -147,10 +146,7 @@ pub mod login {
 		game.packet_sender.send_packet_to_player(
 			&stream.peer_addr()?,
 			lib::packets::clientbound::login::LoginSuccess::PACKET_ID,
-			lib::packets::clientbound::login::LoginSuccess {
-				uuid: parsed_packet.uuid,
-				username: parsed_packet.name,
-			},
+			lib::packets::clientbound::login::LoginSuccess { uuid: parsed_packet.uuid, username: parsed_packet.name },
 		);
 
 		return Ok(None);
@@ -730,7 +726,7 @@ pub mod play {
 
 	pub fn set_creative_mode_slot(data: &mut [u8], stream: &mut TcpStream) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
 		let parsed_packet = lib::packets::serverbound::play::SetCreativeModeSlot::try_from(data.to_vec())?;
-		return Ok(Some(PacketHandlerAction::SetCreativeModeSlot(stream.peer_addr()?, parsed_packet.slot as u8, parsed_packet.item)));
+		return Ok(Some(PacketHandlerAction::SetCreativeModeSlot(stream.peer_addr()?, parsed_packet.slot as u8, parsed_packet.item.into())));
 	}
 
 	pub fn set_held_item(data: &mut [u8], stream: &mut TcpStream) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
@@ -740,7 +736,7 @@ pub mod play {
 
 	pub fn player_action(data: &mut [u8], stream: &mut TcpStream) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
 		let parsed_packet = lib::packets::serverbound::play::PlayerAction::try_from(data.to_vec())?;
-		return Ok(Some(PacketHandlerAction::BreakBlock(
+		return Ok(Some(PacketHandlerAction::PlayerAction(
 			stream.peer_addr()?,
 			parsed_packet.status as u8,
 			parsed_packet.location,
@@ -826,5 +822,10 @@ pub mod play {
 	pub fn use_item(stream: &mut TcpStream, data: &mut [u8]) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
 		let parsed_packet = lib::packets::serverbound::play::UseItem::try_from(data.to_vec())?;
 		return Ok(Some(PacketHandlerAction::UseItem(stream.peer_addr()?, parsed_packet)));
+	}
+
+	pub fn player_command(stream: &mut TcpStream, data: &mut [u8]) -> Result<Option<PacketHandlerAction>, Box<dyn Error>> {
+		let parsed_packet = lib::packets::serverbound::play::PlayerCommand::try_from(data.to_vec())?;
+		return Ok(Some(PacketHandlerAction::PlayerCommand(stream.peer_addr()?, parsed_packet)));
 	}
 }

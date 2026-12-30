@@ -1,5 +1,4 @@
 use super::*;
-use lib::blocks::Type;
 use rand::Rng;
 
 pub fn process(game: Arc<Game>, players_clone: &[Player]) {
@@ -8,6 +7,9 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 
 	if let Some(dimension) = world.dimensions.get_mut("minecraft:overworld") {
 		let dimension_creature_mob_count = dimension.entities.iter().filter(|x| x.is_mob() && x.get_mob_type() == MobType::Creature).count();
+		if dimension_creature_mob_count > 1000 {
+			println!("There are {dimension_creature_mob_count} creatures around, that is not normal!");
+		}
 		if dimension_creature_mob_count < lib::MOB_SPAWN_LIMIT_PER_DIMENSION_CREATURE as usize {
 			let mut entities_to_summon: Vec<Entity> = Vec::new();
 
@@ -26,14 +28,12 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						z: rng.random_range(0..16),
 					};
 
-					let block_to_check_for_grass = BlockPosition {
-						y: chunk_coords_to_check.y - 1,
-						..chunk_coords_to_check
-					};
+					let block_to_check_for_grass =
+						BlockPosition { y: chunk_coords_to_check.y - 1, ..chunk_coords_to_check }.convert_to_position_global(chunk.x, chunk.z);
 
 					let block = dimension.get_block(block_to_check_for_grass).unwrap_or_default();
-					let block_type = data::blocks::get_type_from_block_state_id(block);
-					if block_type != Type::Grass {
+
+					if data::blocks::get_block_name_from_block_state_id(block) != "minecraft:grass_block" {
 						continue;
 					}
 
@@ -44,7 +44,7 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						.min_by(|a, b| a.total_cmp(b))
 						.unwrap_or_default();
 
-					if distance_to_closest_player < 24.0 || distance_to_closest_player > 128.0 {
+					if distance_to_closest_player < 96.0 || distance_to_closest_player > 128.0 {
 						continue;
 					}
 
@@ -81,6 +81,10 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 						continue;
 					}
 
+					if entity.is_in_liquid(dimension) {
+						continue;
+					}
+
 					entities_to_summon.push(entity);
 				}
 			}
@@ -100,6 +104,7 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 		}
 	}
 
+	let time = world.time;
 	for dimension in world.dimensions.values_mut() {
 		let dimension_hostile_mob_count = dimension.entities.iter().filter(|x| x.is_mob() && x.get_mob_type() == MobType::Monster).count();
 		if dimension_hostile_mob_count >= lib::MOB_SPAWN_LIMIT_PER_DIMENSION_HOSTILE as usize {
@@ -124,7 +129,8 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 				};
 
 				if dimension.name.as_str() != "minecraft:the_end" {
-					let light_level = chunk.get_light(chunk_coords_to_check.convert_to_position_global(chunk.x, chunk.z), dimension.lowest_block_y);
+					let light_level =
+						chunk.get_light(chunk_coords_to_check.convert_to_position_global(chunk.x, chunk.z), dimension.lowest_block_y, time);
 					if light_level > 7 {
 						continue;
 					}
@@ -140,7 +146,6 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 				if distance_to_closest_player < 24.0 || distance_to_closest_player > 128.0 {
 					continue;
 				}
-
 
 				let mob_type_to_spawn = match dimension.name.as_str() {
 					"minecraft:overworld" => lib::HOSTILE_OVERWORLD_SPAWNABLE_MOBS[rng.random_range(0..lib::HOSTILE_OVERWORLD_SPAWNABLE_MOBS.len())],
@@ -177,6 +182,10 @@ pub fn process(game: Arc<Game>, players_clone: &[Player]) {
 					chunk_coords_to_check.convert_to_position_global(chunk.x, chunk.z).into(),
 					&game.block_state_data,
 				) {
+					continue;
+				}
+
+				if entity.is_in_liquid(dimension) {
 					continue;
 				}
 

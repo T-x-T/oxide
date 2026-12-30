@@ -17,25 +17,21 @@ impl CommonEntityTrait for ItemEntity {
 			common: data,
 			age: extra_nbt.get_child("Age").unwrap_or(&NbtTag::Short(String::new(), 0)).as_short(),
 			health: extra_nbt.get_child("Health").unwrap_or(&NbtTag::Short(String::new(), 5)).as_short(),
-			item: Slot {
-				id: data::items::get_item_id_by_name(
-					extra_nbt
-						.get_child("Item")
-						.unwrap_or(&NbtTag::TagCompound(String::new(), Vec::new()))
-						.get_child("id")
-						.unwrap_or(&NbtTag::String(String::new(), "minecraft:stone".to_string()))
-						.as_string(),
-				)
-				.unwrap(),
-				count: extra_nbt
+			item: Slot::new_from_name(
+				extra_nbt
+					.get_child("Item")
+					.unwrap_or(&NbtTag::TagCompound(String::new(), Vec::new()))
+					.get_child("id")
+					.unwrap_or(&NbtTag::String(String::new(), "minecraft:stone".to_string()))
+					.as_string(),
+				extra_nbt
 					.get_child("Item")
 					.unwrap_or(&NbtTag::TagCompound(String::new(), Vec::new()))
 					.get_child("count")
 					.unwrap_or(&NbtTag::Int(String::new(), 1))
-					.as_int(),
-				components_to_add: Vec::new(),
-				components_to_remove: Vec::new(),
-			},
+					.as_int() as u8,
+			)
+			.expect("couldnt construct item in ItemEntity::new"),
 			owner: extra_nbt
 				.get_child("Owner")
 				.unwrap_or(&NbtTag::IntArray(String::new(), vec![0; 4]))
@@ -65,8 +61,8 @@ impl CommonEntityTrait for ItemEntity {
 			NbtTag::TagCompound(
 				"Item".to_string(),
 				vec![
-					NbtTag::String("id".to_string(), data::items::get_item_name_by_id(self.item.id).unwrap().to_string()),
-					NbtTag::Int("count".to_string(), self.item.count),
+					NbtTag::String("id".to_string(), self.item.get_item_name().to_string()),
+					NbtTag::Int("count".to_string(), self.item.get_count() as i32),
 					NbtTag::TagCompound("components".to_string(), Vec::new()),
 				],
 			),
@@ -94,9 +90,9 @@ impl CommonEntityTrait for ItemEntity {
 	fn get_metadata(&self) -> Vec<EntityMetadata> {
 		return vec![EntityMetadata {
 			index: 8,
-			value: EntityMetadataValue::Slot(Slot {
-				count: self.item.count,
-				id: self.item.id,
+			value: EntityMetadataValue::Slot(ProtocolSlot {
+				count: self.item.get_count() as i32,
+				id: self.item.get_item_id() as i32,
 				components_to_add: Vec::new(),
 				components_to_remove: Vec::new(),
 			}),
@@ -117,10 +113,10 @@ impl CommonEntityTrait for ItemEntity {
 
 	//(height, width) https://minecraft.wiki/w/Hitbox
 	fn get_hitbox(&self) -> (f64, f64) {
-		return (0.25, 0.25);
+		return (0.75, 0.75);
 	}
 
-	fn tick(
+	fn extra_tick(
 		&mut self,
 		_dimension: &Dimension,
 		players: &[Player],
@@ -134,17 +130,23 @@ impl CommonEntityTrait for ItemEntity {
 			return vec![EntityTickOutcome::RemoveSelf];
 		}
 
-		let picking_up_player = players
-			.iter()
-			.map(|x| (x, self.get_common_entity_data().position.distance_to(x.get_position())))
-			.find(|x| x.1 < crate::ITEM_PICKUP_DISTANCE);
+		if self.pickup_delay > 0 {
+			self.pickup_delay -= 1;
+		}
+		if self.pickup_delay == 0 {
+			let picking_up_player = players
+				.iter()
+				.map(|x| (x, EntityPosition { y: x.get_position().y + 0.5, ..x.get_position() }))
+				.map(|x| (x.0, self.get_common_entity_data().position.distance_to(x.1)))
+				.find(|x| x.1 < crate::ITEM_PICKUP_DISTANCE);
 
-		if let Some((picking_up_player, _)) = picking_up_player {
-			return vec![EntityTickOutcome::GetPickedUpByPlayer(
-				self.item.clone(),
-				self.get_common_entity_data().entity_id,
-				picking_up_player.uuid,
-			)];
+			if let Some((picking_up_player, _)) = picking_up_player {
+				return vec![EntityTickOutcome::GetPickedUpByPlayer(
+					self.item.clone(),
+					self.get_common_entity_data().entity_id,
+					picking_up_player.get_common_entity_data().uuid,
+				)];
+			}
 		}
 
 		return vec![EntityTickOutcome::Updated];

@@ -36,9 +36,7 @@ impl TryFrom<Vec<u8>> for ConfirmTeleportation {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(ConfirmTeleportation {
-			teleport_id: crate::deserialize::varint(&mut value)?,
-		});
+		return Ok(ConfirmTeleportation { teleport_id: crate::deserialize::varint(&mut value)? });
 	}
 }
 
@@ -84,9 +82,7 @@ impl TryFrom<Vec<u8>> for ChangeGamemode {
 			3 => Gamemode::Spectator,
 			x => return Err(Box::new(crate::CustomError::InvalidInput(format!("{x} is not a valid gamemode")))),
 		};
-		return Ok(ChangeGamemode {
-			gamemode,
-		});
+		return Ok(ChangeGamemode { gamemode });
 	}
 }
 
@@ -125,9 +121,7 @@ impl TryFrom<Vec<u8>> for ChatCommand {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(ChatCommand {
-			command: crate::deserialize::string(&mut value)?,
-		});
+		return Ok(ChatCommand { command: crate::deserialize::string(&mut value)? });
 	}
 }
 
@@ -198,15 +192,7 @@ impl TryFrom<Vec<u8>> for ChatMessage {
 		let acknowledged: Vec<u8> = (0..3).map(|_| value.remove(0)).collect();
 		let checksum = value.remove(0);
 
-		return Ok(Self {
-			message,
-			timestamp,
-			salt,
-			signature,
-			message_count,
-			acknowledged,
-			checksum,
-		});
+		return Ok(Self { message, timestamp, salt, signature, message_count, acknowledged, checksum });
 	}
 }
 
@@ -245,9 +231,7 @@ impl TryFrom<Vec<u8>> for ChunkBatchReceived {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			chunks_per_tick: crate::deserialize::float(&mut value)?,
-		});
+		return Ok(Self { chunks_per_tick: crate::deserialize::float(&mut value)? });
 	}
 }
 
@@ -286,9 +270,7 @@ impl TryFrom<Vec<u8>> for ClientStatus {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			action_id: crate::deserialize::varint(&mut value)?,
-		});
+		return Ok(Self { action_id: crate::deserialize::varint(&mut value)? });
 	}
 }
 
@@ -303,8 +285,8 @@ pub struct ClickContainer {
 	pub slot: i16,
 	pub button: u8,
 	pub mode: i32,
-	pub changed_slots: Vec<(i16, Option<Slot>)>, //This is actually a *hashed* slot (god why??)
-	pub carried_item: Option<Slot>,              //Again actually **hashed**
+	pub changed_slots: Vec<(i16, Option<ProtocolSlot>)>, //This is actually a *hashed* slot (god why??)
+	pub carried_item: Option<ProtocolSlot>,              //Again actually **hashed**
 }
 
 impl Packet for ClickContainer {
@@ -331,9 +313,9 @@ impl TryFrom<ClickContainer> for Vec<u8> {
 		result.append(&mut crate::serialize::varint(value.changed_slots.len() as i32));
 		for changed_slot in value.changed_slots {
 			result.append(&mut crate::serialize::short(changed_slot.0));
-			result.append(&mut crate::slot::serialize_hashed_slot(changed_slot.1.as_ref()));
+			result.append(&mut crate::protocol_slot::serialize_hashed_slot(changed_slot.1.as_ref()));
 		}
-		result.append(&mut crate::slot::serialize_hashed_slot(value.carried_item.as_ref()));
+		result.append(&mut crate::protocol_slot::serialize_hashed_slot(value.carried_item.as_ref()));
 
 		return Ok(result);
 	}
@@ -350,21 +332,13 @@ impl TryFrom<Vec<u8>> for ClickContainer {
 		let mode = crate::deserialize::varint(&mut value)?;
 
 		let changed_slots_len = crate::deserialize::varint(&mut value)?;
-		let mut changed_slots: Vec<(i16, Option<Slot>)> = Vec::new();
+		let mut changed_slots: Vec<(i16, Option<ProtocolSlot>)> = Vec::new();
 		for _ in 0..changed_slots_len {
-			changed_slots.push((crate::deserialize::short(&mut value)?, crate::slot::deserialize_hashed_slot(&mut value)?));
+			changed_slots.push((crate::deserialize::short(&mut value)?, crate::protocol_slot::deserialize_hashed_slot(&mut value)?));
 		}
-		let carried_item = crate::slot::deserialize_hashed_slot(&mut value)?;
+		let carried_item = crate::protocol_slot::deserialize_hashed_slot(&mut value)?;
 
-		return Ok(ClickContainer {
-			window_id,
-			state_id,
-			slot,
-			button,
-			mode,
-			changed_slots,
-			carried_item,
-		});
+		return Ok(ClickContainer { window_id, state_id, slot, button, mode, changed_slots, carried_item });
 	}
 }
 
@@ -404,9 +378,7 @@ impl TryFrom<Vec<u8>> for CloseContainer {
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
 		let window_id = crate::deserialize::varint(&mut value)?;
-		return Ok(CloseContainer {
-			window_id,
-		});
+		return Ok(CloseContainer { window_id });
 	}
 }
 
@@ -469,15 +441,7 @@ impl TryFrom<Vec<u8>> for Interact {
 		let hand: Option<i32> = if interact_type == 0 || interact_type == 2 { Some(crate::deserialize::varint(&mut value)?) } else { None };
 		let sneak_key_pressed: bool = crate::deserialize::boolean(&mut value)?;
 
-		return Ok(Interact {
-			entity_id,
-			interact_type,
-			target_x,
-			target_y,
-			target_z,
-			hand,
-			sneak_key_pressed,
-		});
+		return Ok(Interact { entity_id, interact_type, target_x, target_y, target_z, hand, sneak_key_pressed });
 	}
 }
 
@@ -516,9 +480,7 @@ impl TryFrom<Vec<u8>> for ServerboundKeepAlive {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(ServerboundKeepAlive {
-			keep_alive_id: crate::deserialize::long(&mut value)?,
-		});
+		return Ok(ServerboundKeepAlive { keep_alive_id: crate::deserialize::long(&mut value)? });
 	}
 }
 //
@@ -666,11 +628,7 @@ impl TryFrom<Vec<u8>> for SetPlayerRotation {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			yaw: crate::deserialize::float(&mut value)?,
-			pitch: crate::deserialize::float(&mut value)?,
-			flags: value.remove(0),
-		});
+		return Ok(Self { yaw: crate::deserialize::float(&mut value)?, pitch: crate::deserialize::float(&mut value)?, flags: value.remove(0) });
 	}
 }
 
@@ -711,10 +669,7 @@ impl TryFrom<Vec<u8>> for PickItemFromBlock {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			location: crate::deserialize::position(&mut value)?,
-			include_data: crate::deserialize::boolean(&mut value)?,
-		});
+		return Ok(Self { location: crate::deserialize::position(&mut value)?, include_data: crate::deserialize::boolean(&mut value)? });
 	}
 }
 
@@ -764,6 +719,82 @@ impl TryFrom<Vec<u8>> for PlayerAction {
 			location: crate::deserialize::position(&mut value)?,
 			face: value.remove(0),
 			sequence: crate::deserialize::varint(&mut value)?,
+		});
+	}
+}
+
+//
+// MARK: 0x29 player command
+//
+
+#[derive(Debug, Clone)]
+#[repr(i32)]
+pub enum PlayerCommandAction {
+	LeaveBed,
+	StartSprinting,
+	StopSprinting,
+	StartJumpWithHorse,
+	StopJumpWithHorse,
+	OpenVehicleInventory,
+	StartFlyingWithElytra,
+}
+
+impl TryFrom<i32> for PlayerCommandAction {
+	type Error = Box<dyn Error>;
+
+	fn try_from(value: i32) -> Result<Self, Self::Error> {
+		match value {
+			0 => Ok(PlayerCommandAction::LeaveBed),
+			1 => Ok(PlayerCommandAction::StartSprinting),
+			2 => Ok(PlayerCommandAction::StopSprinting),
+			3 => Ok(PlayerCommandAction::StartJumpWithHorse),
+			4 => Ok(PlayerCommandAction::StopJumpWithHorse),
+			5 => Ok(PlayerCommandAction::OpenVehicleInventory),
+			6 => Ok(PlayerCommandAction::StartFlyingWithElytra),
+			_ => Err(Box::new(crate::CustomError::InvalidInput(format!("{value} is not a valid PlayerCommandAction")))),
+		}
+	}
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerCommand {
+	pub entity_id: i32,
+	pub action_id: PlayerCommandAction,
+	pub jump_boost: i32,
+}
+
+impl Packet for PlayerCommand {
+	const PACKET_ID: u8 = 0x29;
+	fn get_target() -> PacketTarget {
+		PacketTarget::Server
+	}
+	fn get_state() -> ConnectionState {
+		ConnectionState::Play
+	}
+}
+
+impl TryFrom<PlayerCommand> for Vec<u8> {
+	type Error = Box<dyn Error>;
+
+	fn try_from(value: PlayerCommand) -> Result<Self, Box<dyn Error>> {
+		let mut result: Vec<u8> = Vec::new();
+
+		result.append(&mut crate::serialize::varint(value.entity_id));
+		result.append(&mut crate::serialize::varint(value.action_id as i32));
+		result.append(&mut crate::serialize::varint(value.jump_boost));
+
+		return Ok(result);
+	}
+}
+
+impl TryFrom<Vec<u8>> for PlayerCommand {
+	type Error = Box<dyn Error>;
+
+	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+		return Ok(Self {
+			entity_id: crate::deserialize::varint(&mut value)?,
+			action_id: PlayerCommandAction::try_from(crate::deserialize::varint(&mut value)?)?,
+			jump_boost: crate::deserialize::varint(&mut value)?,
 		});
 	}
 }
@@ -862,9 +893,7 @@ impl TryFrom<Vec<u8>> for SetHandItem {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			slot: crate::deserialize::short(&mut value)?,
-		});
+		return Ok(Self { slot: crate::deserialize::short(&mut value)? });
 	}
 }
 
@@ -875,7 +904,7 @@ impl TryFrom<Vec<u8>> for SetHandItem {
 #[derive(Debug, Clone)]
 pub struct SetCreativeModeSlot {
 	pub slot: i16,
-	pub item: Option<Slot>,
+	pub item: Option<ProtocolSlot>,
 }
 
 impl Packet for SetCreativeModeSlot {
@@ -895,7 +924,7 @@ impl TryFrom<SetCreativeModeSlot> for Vec<u8> {
 		let mut result: Vec<u8> = Vec::new();
 
 		result.append(&mut crate::serialize::short(value.slot));
-		result.append(&mut crate::slot::serialize_slot(value.item.as_ref()));
+		result.append(&mut crate::protocol_slot::serialize_slot(value.item.as_ref()));
 
 		return Ok(result);
 	}
@@ -905,10 +934,7 @@ impl TryFrom<Vec<u8>> for SetCreativeModeSlot {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			slot: crate::deserialize::short(&mut value)?,
-			item: crate::slot::deserialize_slot(&mut value)?,
-		});
+		return Ok(Self { slot: crate::deserialize::short(&mut value)?, item: crate::protocol_slot::deserialize_slot(&mut value)? });
 	}
 }
 
@@ -1003,9 +1029,7 @@ impl TryFrom<Vec<u8>> for SwingArm {
 	type Error = Box<dyn Error>;
 
 	fn try_from(mut value: Vec<u8>) -> Result<Self, Box<dyn Error>> {
-		return Ok(Self {
-			hand: crate::deserialize::varint(&mut value)?,
-		});
+		return Ok(Self { hand: crate::deserialize::varint(&mut value)? });
 	}
 }
 
