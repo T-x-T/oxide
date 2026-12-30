@@ -233,7 +233,14 @@ impl Dimension {
 		{
 			loader.save_to_disk(&self.chunks, self, block_states, &self.name);
 		}
+		let chunks_len_old = self.chunks.len();
+		let entities_len_old = self.entities.len();
 		self.chunks.retain(|_, x| x.keep_loaded_for_ticks > 0);
+		self.entities.retain(|x| {
+			let entity_chunk_position = BlockPosition::from(x.get_common_entity_data().position).convert_to_coordinates_of_chunk();
+			self.chunks.contains_key(&(entity_chunk_position.x, entity_chunk_position.z))
+		});
+		println!("pruned {} chunks and {} entities", chunks_len_old - self.chunks.len(), entities_len_old - self.entities.len());
 		for chunk in &mut self.chunks {
 			chunk.1.modified = false;
 		}
