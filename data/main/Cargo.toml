@@ -1,16 +1,16 @@
 [package]
 name = "data"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 description = "contains functions that are mostly generated from the data_generator_tools binary crate"
 
 [dependencies]
-biomes = {path = "../biomes", version = "*"}
-inventory = {path = "../inventory", version = "*"}
-blockentity = {path = "../blockentity", version = "*"}
-blocks = {path = "../blocks/main", version = "*"}
-entities = {path = "../entities", version = "*"}
-items = {path = "../items", version = "*"}
-tags = {path = "../tags", version = "*"}
-loot_tables = {path = "../loot_tables", version = "*"}
-recipes = {path = "../recipes", version = "*"}
+biomes = { path = "../biomes", version = "*" }
+inventory = { path = "../inventory", version = "*" }
+blockentity = { path = "../blockentity", version = "*" }
+blocks = { path = "../blocks/main", version = "*" }
+entities = { path = "../entities", version = "*" }
+items = { path = "../items", version = "*" }
+tags = { path = "../tags", version = "*" }
+loot_tables = { path = "../loot_tables", version = "*" }
+recipes = { path = "../recipes", version = "*" }

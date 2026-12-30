@@ -1,8 +1,8 @@
 [package]
 name = "blocks_add_fn_2"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 description = ""
 
 [dependencies]
-basic_types = {path = "../../../../basic_types", version = "*"}
+basic_types = { path = "../../../../basic_types", version = "*" }

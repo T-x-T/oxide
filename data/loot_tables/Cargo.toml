@@ -1,8 +1,8 @@
 [package]
 name = "loot_tables"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 
 [dependencies]
-blocks = {path = "../blocks/main", version = "*"}
-basic_types = {path = "../../basic_types", version = "*"}
+blocks = { path = "../blocks/main", version = "*" }
+basic_types = { path = "../../basic_types", version = "*" }
