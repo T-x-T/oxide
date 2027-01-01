@@ -357,6 +357,7 @@ impl CommonEntityTrait for Player {
 		if self.is_dead || self.health <= 0.0 {
 			return;
 		}
+		
 		if self.gamemode == Gamemode::Creative || self.gamemode == Gamemode::Spectator {
 			return;
 		}
@@ -490,6 +491,10 @@ impl CommonEntityTrait for Player {
 		}
 
 		for player in players_clone {
+			if player.is_dead {
+				continue;
+			}
+
 			if player.common_entity_data.uuid == self.common_entity_data.uuid {
 				continue;
 			}

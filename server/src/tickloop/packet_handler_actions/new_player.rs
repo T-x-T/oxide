@@ -217,6 +217,10 @@ pub fn process(peer_addr: SocketAddr, stream: TcpStream, game: Arc<Game>) {
 
 	//Spawn other already connected player entities for newly joined player
 	for player in players.iter() {
+		if player.is_dead {
+			continue;
+		}
+
 		if player.get_common_entity_data().uuid == new_player_uuid {
 			continue;
 		}
