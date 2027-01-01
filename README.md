@@ -6,7 +6,7 @@ The Oxide Minecraft Server aims to implement a fully functional Minecraft Server
 
 You can try it right now by joining play.oxide.thetxt.io
 
-This repository contains the Oxide Minecraft Server, as well as all auxillary parts described below.
+This repository contains the Oxide Minecraft Server, as well as all auxiliary parts described below.
 Each of these parts live in their own subdirectory.
 
 The main purpose of this repository is for me to learn and share my gained knowledge through a series of [YouTube videos](https://www.youtube.com/playlist?list=PLht_DnAZ_Av4UZwQGhz7aNDMH9pfI0ein).
@@ -50,7 +50,7 @@ You can run the server by just executing `cargo run` in the server subdirectory.
 
 Remember, this is very alpha software that _will_ at some point delete your worlds or damage them otherwise!
 
-I recommend running through docker using the provided `docker-compose.yml` file. There is also a `docker-compose.build.yaml` file that builds a fresh image locally, instead of using the pre-built image from the gibthub container registry.
+I recommend running through docker using the provided `docker-compose.yml` file. There is also a `docker-compose.build.yml` file that builds a fresh image locally, instead of using the pre-built image from the github container registry.
 
 # Configuration
 
@@ -102,14 +102,14 @@ The last option is to [support me financially](https://buymeacoffee.com/thetxt),
 
 # Dependencies
 
-This project aims to minimally rely on third party dependecies. Everything related to Minecraft is fully custom.
+This project aims to minimally rely on third party dependencies. Everything related to Minecraft is fully custom.
 There are still some third party dependencies:
 
 - `flate2` for compression and decompression
 - `dashmap` for parallel hashmaps
 - `rand` for random number generation
 
-The jzon crate is also used in the `data_gnerator_tools` utility for working with the generated json files from the official Minecraft server.
+The jzon crate is also used in the `data_generator_tools` utility for working with the generated json files from the official Minecraft server.
 
 # Credit
 
