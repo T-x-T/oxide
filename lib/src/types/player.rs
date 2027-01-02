@@ -268,7 +268,7 @@ impl CommonEntityTrait for Player {
 			for entity in self.die(packet_sender, entity_id_manager, players) {
 				output.push(EntityTickOutcome::AddEntity(Box::new(entity)));
 			}
-		} else if self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure {
+		} else if !self.is_dead && (self.gamemode == Gamemode::Survival || self.gamemode == Gamemode::Adventure) {
 			let ticks_between_regen = 80;
 			if self.food_level > 17 || self.food_level == 0 {
 				if self.food_tick_timer > ticks_between_regen {
@@ -354,6 +354,10 @@ impl CommonEntityTrait for Player {
 	}
 
 	fn damage(&mut self, damage: f32, packet_sender: &PacketSender, players: &[Player]) {
+		if self.is_dead || self.health <= 0.0 {
+			return;
+		}
+		
 		if self.gamemode == Gamemode::Creative || self.gamemode == Gamemode::Spectator {
 			return;
 		}
@@ -487,6 +491,10 @@ impl CommonEntityTrait for Player {
 		}
 
 		for player in players_clone {
+			if player.is_dead {
+				continue;
+			}
+
 			if player.common_entity_data.uuid == self.common_entity_data.uuid {
 				continue;
 			}
